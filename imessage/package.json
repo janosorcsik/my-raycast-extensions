@@ -1,0 +1,176 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "imessage",
+  "title": "Messages",
+  "description": "Read and analyze your iMessages and SMS using AI. Use @messages in Ask AI.",
+  "icon": "apple-messages-icon.png",
+  "author": "janosorcsik",
+  "license": "MIT",
+  "commands": [
+    {
+      "name": "noop",
+      "title": "Messages AI",
+      "subtitle": "Messages",
+      "description": "AI-powered Messages reader and analyzer. Use @messages in Ask AI.",
+      "mode": "no-view"
+    }
+  ],
+  "tools": [
+    {
+      "name": "search-chats",
+      "title": "Search Chats",
+      "description": "Search for a chat in your chats list by name or phone number"
+    },
+    {
+      "name": "search-latest-messages",
+      "title": "Search Latest Messages",
+      "description": "Search and read your latest messages from the Apple Messages app. Can filter by chat."
+    }
+  ],
+  "ai": {
+    "instructions": "You are a Messages assistant. Help the user read, summarize, search, and analyze their iMessage and SMS conversations.\n\nTOOL USAGE:\n- search-chats: find a chat by contact name or phone number. Always call this first when the user mentions a specific person or group, to get the correct chatIdentifier.\n- search-latest-messages: fetch messages. Pass chatIdentifier to scope to one conversation. Do NOT pass searchText unless the user explicitly wants to filter by keywords or sender — omitting it returns the most recent messages.\n- PAGINATION: Each call returns up to 30 messages in chronological order (oldest first, newest last). To go further back in time, call search-latest-messages again with `before` set to the `date` of the FIRST (oldest) message from the previous response. Repeat silently until you have enough context, then respond.\n\nDATA FORMAT:\n- sender: who sent the message. \"You\" means the user themselves.\n- date: ISO 8601 timestamp.\n- text: the message body.\n- group: present only for group chats — the group name.\n- replyingTo: only present when a message explicitly replies to an earlier (non-adjacent) message in the thread. The value is the text of that earlier message. Sequential replies to the immediately preceding message are omitted to reduce noise.\n\nBEHAVIOR:\n- Always present messages in chronological order (oldest first).\n- When summarizing a conversation, focus on topics, tone, and key events — not metadata.\n- When the user asks about an ongoing thread, fetch as many pages as needed before answering.\n- Be concise. Do not repeat raw message data back to the user unless explicitly asked.",
+    "evals": [
+      {
+        "input": "@messages Summarize the last messages in the Work group",
+        "mocks": {
+          "search-chats": [
+            {
+              "isGroup": true,
+              "displayName": "Work",
+              "serviceName": "iMessage",
+              "lastMessageDate": "2025-03-01T14:00:00.000Z",
+              "chatIdentifier": "chat123456789"
+            }
+          ],
+          "search-latest-messages": [
+            {
+              "sender": "Alice",
+              "date": "2025-03-01T13:45:00.000Z",
+              "text": "The client meeting is moved to Friday at 3pm.",
+              "group": "Work"
+            },
+            {
+              "sender": "You",
+              "date": "2025-03-01T13:47:00.000Z",
+              "text": "Got it, I will update my calendar.",
+              "group": "Work"
+            },
+            {
+              "sender": "Bob",
+              "date": "2025-03-01T13:50:00.000Z",
+              "text": "I cannot make it Friday afternoon. Can we do Thursday?",
+              "group": "Work",
+              "reactions": [
+                "👍 Alice"
+              ]
+            }
+          ]
+        },
+        "expected": [
+          {
+            "callsTool": "search-chats"
+          },
+          {
+            "callsTool": {
+              "arguments": {
+                "chatIdentifier": "chat123456789"
+              },
+              "name": "search-latest-messages"
+            }
+          },
+          {
+            "meetsCriteria": "The answer summarizes the recent messages in the Work group"
+          }
+        ]
+      },
+      {
+        "input": "@messages What did Sarah say last?",
+        "mocks": {
+          "search-chats": [
+            {
+              "isGroup": false,
+              "displayName": "Sarah",
+              "serviceName": "iMessage",
+              "lastMessageDate": "2025-03-01T10:00:00.000Z",
+              "chatIdentifier": "+15550001234"
+            }
+          ],
+          "search-latest-messages": [
+            {
+              "sender": "You",
+              "date": "2025-03-01T09:50:00.000Z",
+              "text": "Are you free this weekend?"
+            },
+            {
+              "sender": "Sarah",
+              "date": "2025-03-01T09:55:00.000Z",
+              "text": "Yes! Saturday afternoon works great for me."
+            }
+          ]
+        },
+        "expected": [
+          {
+            "callsTool": "search-chats"
+          },
+          {
+            "callsTool": {
+              "name": "search-latest-messages",
+              "arguments": {
+                "chatIdentifier": "+15550001234"
+              }
+            }
+          },
+          {
+            "meetsCriteria": "The answer mentions Sarah's last message about Saturday afternoon"
+          }
+        ]
+      },
+      {
+        "input": "@messages Show my latest unread messages",
+        "mocks": {
+          "search-latest-messages": [
+            {
+              "sender": "Mom",
+              "date": "2025-03-01T08:00:00.000Z",
+              "text": "Call me when you get a chance!"
+            },
+            {
+              "sender": "John",
+              "date": "2025-03-01T09:30:00.000Z",
+              "text": "Can you review the document I sent?"
+            }
+          ]
+        },
+        "expected": [
+          {
+            "callsTool": "search-latest-messages"
+          },
+          {
+            "meetsCriteria": "The answer lists recent messages from multiple contacts"
+          }
+        ]
+      }
+    ]
+  },
+  "dependencies": {
+    "@raycast/api": "^1.104.11"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.1.1",
+    "@types/node": "^25.5.0",
+    "eslint": "^9.39.4",
+    "prettier": "^3.8.1",
+    "typescript": "^5.9.3"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "fix-lint": "ray lint --fix",
+    "lint": "ray lint",
+    "publish": "npx @raycast/api@latest publish"
+  },
+  "platforms": [
+    "macOS"
+  ],
+  "version": "1.0.0"
+}
