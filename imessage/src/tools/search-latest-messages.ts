@@ -24,7 +24,7 @@ type Input = {
 
 export default async function (input: Input) {
   try {
-    const messages = await searchMessages(input.searchText ?? null, input.chatIdentifier ?? null, input.before ?? null);
+    const messages = await searchMessages(input.searchText || null, input.chatIdentifier || null, input.before || null);
 
     if (messages.length === 0) {
       return "No messages were found.";

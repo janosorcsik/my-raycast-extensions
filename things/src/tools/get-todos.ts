@@ -10,5 +10,5 @@ type Input = {
 };
 
 export default async function (input: Input) {
-  return await getTodos(input.listName ?? null, input.projectId ?? null, input.areaId ?? null);
+  return await getTodos(input.listName || null, input.projectId || null, input.areaId || null);
 }
