@@ -1,4 +1,4 @@
-import { addProject } from '../write';
+import { addProject } from "../write";
 
 type Input = {
   /** The title of the project */
@@ -12,9 +12,9 @@ type Input = {
   /** Comma-separated tag names */
   tags?: string;
   /** Area ID to place the project in */
-  'area-id'?: string;
+  "area-id"?: string;
   /** Newline-separated to-do titles to create inside the project */
-  'to-dos'?: string;
+  "to-dos"?: string;
 };
 
 export default async function (input: Input) {

@@ -6,10 +6,10 @@ export type AddTodoParams = {
   when?: string;
   deadline?: string;
   tags?: string;
-  'checklist-items'?: string;
-  'list-id'?: string;
+  "checklist-items"?: string;
+  "list-id"?: string;
   list?: string;
-  'heading-id'?: string;
+  "heading-id"?: string;
   heading?: string;
   completed?: boolean;
   canceled?: boolean;
@@ -19,18 +19,18 @@ export type AddTodoParams = {
 export type UpdateTodoParams = {
   title?: string;
   notes?: string;
-  'prepend-notes'?: string;
-  'append-notes'?: string;
+  "prepend-notes"?: string;
+  "append-notes"?: string;
   when?: string;
   deadline?: string;
   tags?: string;
-  'add-tags'?: string;
-  'checklist-items'?: string;
-  'prepend-checklist-items'?: string;
-  'append-checklist-items'?: string;
-  'list-id'?: string;
+  "add-tags"?: string;
+  "checklist-items"?: string;
+  "prepend-checklist-items"?: string;
+  "append-checklist-items"?: string;
+  "list-id"?: string;
   list?: string;
-  'heading-id'?: string;
+  "heading-id"?: string;
   heading?: string;
   completed?: boolean;
   canceled?: boolean;
@@ -43,9 +43,9 @@ export type AddProjectParams = {
   when?: string;
   deadline?: string;
   tags?: string;
-  'area-id'?: string;
+  "area-id"?: string;
   area?: string;
-  'to-dos'?: string;
+  "to-dos"?: string;
   completed?: boolean;
   canceled?: boolean;
   reveal?: boolean;
@@ -54,13 +54,13 @@ export type AddProjectParams = {
 export type UpdateProjectParams = {
   title?: string;
   notes?: string;
-  'prepend-notes'?: string;
-  'append-notes'?: string;
+  "prepend-notes"?: string;
+  "append-notes"?: string;
   when?: string;
   deadline?: string;
   tags?: string;
-  'add-tags'?: string;
-  'area-id'?: string;
+  "add-tags"?: string;
+  "area-id"?: string;
   area?: string;
   completed?: boolean;
   canceled?: boolean;
@@ -70,7 +70,7 @@ export type UpdateProjectParams = {
 // Things JSON URL scheme types (things:///json?data=...)
 
 export type JsonChecklistItem = {
-  type: 'checklist-item';
+  type: "checklist-item";
   attributes: {
     title: string;
     completed?: boolean;
@@ -84,24 +84,24 @@ export type JsonTodoAttributes = {
   when?: string;
   deadline?: string;
   tags?: string[];
-  'checklist-items'?: JsonChecklistItem[];
-  'list-id'?: string;
+  "checklist-items"?: JsonChecklistItem[];
+  "list-id"?: string;
   list?: string;
-  'heading-id'?: string;
+  "heading-id"?: string;
   heading?: string;
   completed?: boolean;
   canceled?: boolean;
 };
 
 export type JsonTodo = {
-  type: 'to-do';
-  operation?: 'create' | 'update';
+  type: "to-do";
+  operation?: "create" | "update";
   id?: string;
   attributes: JsonTodoAttributes;
 };
 
 export type JsonHeading = {
-  type: 'heading';
+  type: "heading";
   attributes: {
     title: string;
     archived?: boolean;
@@ -114,7 +114,7 @@ export type JsonProjectAttributes = {
   when?: string;
   deadline?: string;
   tags?: string[];
-  'area-id'?: string;
+  "area-id"?: string;
   area?: string;
   items?: (JsonTodo | JsonHeading)[];
   completed?: boolean;
@@ -122,8 +122,8 @@ export type JsonProjectAttributes = {
 };
 
 export type JsonProject = {
-  type: 'project';
-  operation?: 'create' | 'update';
+  type: "project";
+  operation?: "create" | "update";
   id?: string;
   attributes: JsonProjectAttributes;
 };

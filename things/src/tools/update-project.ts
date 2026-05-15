@@ -1,4 +1,4 @@
-import { updateProject } from '../write';
+import { updateProject } from "../write";
 
 type Input = {
   /** The project ID to update */
@@ -8,9 +8,9 @@ type Input = {
   /** Replace notes */
   notes?: string;
   /** Prepend text to notes */
-  'prepend-notes'?: string;
+  "prepend-notes"?: string;
   /** Append text to notes */
-  'append-notes'?: string;
+  "append-notes"?: string;
   /** Reschedule: today, tomorrow, evening, anytime, someday, or YYYY-MM-DD date */
   when?: string;
   /** Deadline in YYYY-MM-DD format, or empty string to remove */
@@ -18,9 +18,9 @@ type Input = {
   /** Replace tags (comma-separated) */
   tags?: string;
   /** Add tags (comma-separated) without removing existing */
-  'add-tags'?: string;
+  "add-tags"?: string;
   /** Move to area by ID */
-  'area-id'?: string;
+  "area-id"?: string;
   /** Mark as completed */
   completed?: boolean;
   /** Mark as canceled */
@@ -31,11 +31,11 @@ export default async function ({ projectId, ...params }: Input) {
   try {
     return await updateProject(projectId, params);
   } catch (error) {
-    if (error instanceof Error && error.message === 'unauthorized') {
+    if (error instanceof Error && error.message === "unauthorized") {
       return {
-        error: 'No token provided',
+        error: "No token provided",
         message:
-          'Add your Things token in the extension settings. go to Things → Settings → General → Enable Things URLs → Manage',
+          "Add your Things token in the extension settings. go to Things → Settings → General → Enable Things URLs → Manage",
       };
     }
     throw error;

@@ -1,4 +1,4 @@
-import { setTodoProperty } from '../write';
+import { setTodoProperty } from "../write";
 
 type Input = {
   /** The to-do id to update */

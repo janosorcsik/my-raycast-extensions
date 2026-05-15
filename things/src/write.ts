@@ -1,9 +1,9 @@
-import { exec } from 'child_process';
-import { promisify } from 'util';
+import { exec } from "child_process";
+import { promisify } from "util";
 
-import { getPreferenceValues } from '@raycast/api';
-import { runAppleScript } from '@raycast/utils';
-import { AddTodoParams, UpdateTodoParams, AddProjectParams, UpdateProjectParams, JsonItem } from './types';
+import { getPreferenceValues } from "@raycast/api";
+import { runAppleScript } from "@raycast/utils";
+import { AddTodoParams, UpdateTodoParams, AddProjectParams, UpdateProjectParams, JsonItem } from "./types";
 
 const preferences = getPreferenceValues<Preferences>();
 
@@ -14,12 +14,12 @@ const preferences = getPreferenceValues<Preferences>();
 async function jxa(script: string) {
   const result = await runAppleScript(`(function(){${script}})()`, {
     humanReadableOutput: false,
-    language: 'JavaScript',
+    language: "JavaScript",
     timeout: 60 * 1000,
   });
 
   if (!result) return;
-  return JSON.parse(result.replace(/:\s*undefined/g, ': null'));
+  return JSON.parse(result.replace(/:\s*undefined/g, ": null"));
 }
 
 // ============================================
@@ -34,9 +34,9 @@ async function openThingsURL(url: string) {
 
 function qs(params: Record<string, unknown>): string {
   return Object.entries(params)
-    .filter(([, v]) => v != null && v !== '')
+    .filter(([, v]) => v != null && v !== "")
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
-    .join('&');
+    .join("&");
 }
 
 // ============================================
@@ -49,8 +49,8 @@ export async function addTodo(params: AddTodoParams) {
 
 export async function updateTodo(id: string, params: UpdateTodoParams) {
   const { authToken } = preferences;
-  if (!authToken) throw new Error('unauthorized');
-  await openThingsURL(`things:///update?${qs({ 'auth-token': authToken, id, ...params })}`);
+  if (!authToken) throw new Error("unauthorized");
+  await openThingsURL(`things:///update?${qs({ "auth-token": authToken, id, ...params })}`);
 }
 
 export async function deleteTodo(todoId: string) {
@@ -77,8 +77,8 @@ export async function addProject(params: AddProjectParams) {
 
 export async function updateProject(id: string, params: UpdateProjectParams) {
   const { authToken } = preferences;
-  if (!authToken) throw new Error('unauthorized');
-  await openThingsURL(`things:///update-project?${qs({ 'auth-token': authToken, id, ...params })}`);
+  if (!authToken) throw new Error("unauthorized");
+  await openThingsURL(`things:///update-project?${qs({ "auth-token": authToken, id, ...params })}`);
 }
 
 export async function deleteProject(projectId: string) {
@@ -95,6 +95,6 @@ export async function deleteProject(projectId: string) {
 export async function addJson(items: JsonItem[]) {
   const { authToken } = preferences;
   const data = encodeURIComponent(JSON.stringify(items));
-  const token = authToken ? `&auth-token=${encodeURIComponent(authToken)}` : '';
+  const token = authToken ? `&auth-token=${encodeURIComponent(authToken)}` : "";
   await openThingsURL(`things:///json?data=${data}${token}`);
 }

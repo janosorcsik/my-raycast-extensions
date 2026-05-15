@@ -1,4 +1,4 @@
-import { addJson } from '../write';
+import { addJson } from "../write";
 
 type Input = {
   /**
@@ -31,10 +31,10 @@ export default async function (input: Input) {
   try {
     parsed = JSON.parse(input.items);
   } catch {
-    return { error: 'Invalid JSON', message: 'The items field must be a valid JSON string.' };
+    return { error: "Invalid JSON", message: "The items field must be a valid JSON string." };
   }
   if (!Array.isArray(parsed)) {
-    return { error: 'Invalid input', message: 'The items JSON must be an array.' };
+    return { error: "Invalid input", message: "The items JSON must be an array." };
   }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return await addJson(parsed as any[]);

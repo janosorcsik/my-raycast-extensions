@@ -1,4 +1,4 @@
-import { updateTodo } from '../write';
+import { updateTodo } from "../write";
 
 type Input = {
   /** The to-do ID to update */
@@ -8,9 +8,9 @@ type Input = {
   /** Replace notes */
   notes?: string;
   /** Prepend text to notes */
-  'prepend-notes'?: string;
+  "prepend-notes"?: string;
   /** Append text to notes */
-  'append-notes'?: string;
+  "append-notes"?: string;
   /** Reschedule: today, tomorrow, evening, anytime, someday, or YYYY-MM-DD date */
   when?: string;
   /** Deadline in YYYY-MM-DD format, or empty string to remove */
@@ -18,15 +18,15 @@ type Input = {
   /** Replace tags (comma-separated) */
   tags?: string;
   /** Add tags (comma-separated) without removing existing */
-  'add-tags'?: string;
+  "add-tags"?: string;
   /** Replace checklist items (newline-separated) */
-  'checklist-items'?: string;
+  "checklist-items"?: string;
   /** Append checklist items (newline-separated) */
-  'append-checklist-items'?: string;
+  "append-checklist-items"?: string;
   /** Move to project or area by ID */
-  'list-id'?: string;
+  "list-id"?: string;
   /** Move to heading by ID */
-  'heading-id'?: string;
+  "heading-id"?: string;
   /** Mark as completed */
   completed?: boolean;
   /** Mark as canceled */
@@ -37,11 +37,11 @@ export default async function ({ todoId, ...params }: Input) {
   try {
     return await updateTodo(todoId, params);
   } catch (error) {
-    if (error instanceof Error && error.message === 'unauthorized') {
+    if (error instanceof Error && error.message === "unauthorized") {
       return {
-        error: 'No token provided',
+        error: "No token provided",
         message:
-          'Add your Things token in the extension settings. go to Things → Settings → General → Enable Things URLs → Manage',
+          "Add your Things token in the extension settings. go to Things → Settings → General → Enable Things URLs → Manage",
       };
     }
     throw error;

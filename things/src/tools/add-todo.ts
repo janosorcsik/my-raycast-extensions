@@ -1,4 +1,4 @@
-import { addTodo } from '../write';
+import { addTodo } from "../write";
 
 type Input = {
   /** The title of the to-do */
@@ -12,11 +12,11 @@ type Input = {
   /** Comma-separated tag names */
   tags?: string;
   /** Checklist items separated by newlines */
-  'checklist-items'?: string;
+  "checklist-items"?: string;
   /** Project or area ID to add the to-do into */
-  'list-id'?: string;
+  "list-id"?: string;
   /** Heading ID within a project */
-  'heading-id'?: string;
+  "heading-id"?: string;
 };
 
 export default async function (input: Input) {
