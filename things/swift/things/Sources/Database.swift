@@ -172,7 +172,7 @@ func queryProjectDetails(db: OpaquePointer, projectId: String) throws -> Project
     LEFT JOIN TMArea a ON p.area = a.uuid
     LEFT JOIN TMTaskTag tt ON tt.tasks = p.uuid
     LEFT JOIN TMTag tag ON tt.tags = tag.uuid
-    WHERE p.uuid = '\(q(projectId))' AND p.type = 1
+    WHERE p.uuid = '\(q(projectId))' AND p.type = 1 AND p.trashed = 0
     GROUP BY p.uuid;
     """
 
@@ -480,7 +480,7 @@ func queryTodoDetails(db: OpaquePointer, todoId: String) throws -> TodoDetails? 
   let sql = """
     SELECT \(SELECT_DETAIL)
     FROM TMTask t \(JOIN_DETAIL)
-    WHERE t.uuid = '\(q(todoId))' AND t.type = 0
+    WHERE t.uuid = '\(q(todoId))' AND t.type = 0 AND t.trashed = 0
     GROUP BY t.uuid;
     """
 
@@ -503,7 +503,7 @@ func queryTodosDetails(db: OpaquePointer, todoIds: [String]) throws -> [TodoDeta
   let sql = """
     SELECT \(SELECT_DETAIL)
     FROM TMTask t \(JOIN_DETAIL)
-    WHERE t.uuid IN (\(inClause)) AND t.type = 0
+    WHERE t.uuid IN (\(inClause)) AND t.type = 0 AND t.trashed = 0
     GROUP BY t.uuid;
     """
 
