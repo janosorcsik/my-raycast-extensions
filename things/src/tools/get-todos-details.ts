@@ -1,10 +1,11 @@
 import { getTodosDetails } from "swift:../../swift/things";
 
-type Input = {
-  /** Comma-separated list of todo IDs to get full details for in a single batch call */
-  todoIds: string;
+export type Input = {
+  /** Array of todo UUIDs to fetch full details for */
+  todoIds: string[];
 };
 
-export default async function ({ todoIds }: Input) {
-  return await getTodosDetails(todoIds.split(",").map((id) => id.trim()));
+export default async function tool(input: Input) {
+  const todos = await getTodosDetails(input.todoIds);
+  return todos;
 }

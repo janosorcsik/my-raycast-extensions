@@ -1,10 +1,11 @@
 import { searchTodos } from "swift:../../swift/things";
 
-type Input = {
-  /** Search query — matches against todo title and notes */
+export type Input = {
+  /** Search query — matches against todo titles and notes */
   query: string;
 };
 
-export default async function ({ query }: Input) {
-  return await searchTodos(query);
+export default async function tool(input: Input) {
+  const todos = await searchTodos(input.query);
+  return todos;
 }

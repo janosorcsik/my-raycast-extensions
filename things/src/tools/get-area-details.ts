@@ -1,10 +1,14 @@
 import { getAreaDetails } from "swift:../../swift/things";
 
-type Input = {
-  /** The area ID to get details for */
+export type Input = {
+  /** UUID of the area to fetch */
   areaId: string;
 };
 
-export default async function ({ areaId }: Input) {
-  return await getAreaDetails(areaId);
+export default async function tool(input: Input) {
+  const area = await getAreaDetails(input.areaId);
+  if (!area) {
+    throw new Error(`Area not found: ${input.areaId}`);
+  }
+  return area;
 }

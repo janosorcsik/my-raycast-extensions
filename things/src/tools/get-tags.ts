@@ -1,5 +1,6 @@
 import { getTags } from "swift:../../swift/things";
 
-export default async function () {
-  return await getTags();
+export default async function tool() {
+  const tags = await getTags();
+  return tags;
 }

@@ -1,14 +1,24 @@
 import { getTodos } from "swift:../../swift/things";
 
-type Input = {
-  /** Filter by list: inbox, today, anytime, someday, or upcoming */
+export type Input = {
+  /**
+   * Optional list name to filter by. One of: "inbox", "today", "anytime", "upcoming", "someday".
+   * Mutually exclusive with projectId and areaId.
+   */
   listName?: string;
-  /** Filter by project ID — get all todos under this project */
+  /**
+   * Optional project UUID to filter todos by project.
+   * Mutually exclusive with listName and areaId.
+   */
   projectId?: string;
-  /** Filter by area ID — get all todos directly under this area (not via project) */
+  /**
+   * Optional area UUID to filter todos directly in an area (not via project).
+   * Mutually exclusive with listName and projectId.
+   */
   areaId?: string;
 };
 
-export default async function (input: Input) {
-  return await getTodos(input.listName || null, input.projectId || null, input.areaId || null);
+export default async function tool(input: Input) {
+  const todos = await getTodos(input.listName || null, input.projectId || null, input.areaId || null);
+  return todos;
 }

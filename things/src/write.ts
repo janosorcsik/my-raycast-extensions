@@ -1,100 +1,160 @@
-import { exec } from "child_process";
-import { promisify } from "util";
-
 import { getPreferenceValues } from "@raycast/api";
 import { runAppleScript } from "@raycast/utils";
-import { AddTodoParams, UpdateTodoParams, AddProjectParams, UpdateProjectParams, JsonItem } from "./types";
+import { AddTodoParams, AddProjectParams, UpdateTodoParams, UpdateProjectParams, TodoPropertyKey } from "./types";
 
-const preferences = getPreferenceValues<Preferences>();
+interface Preferences {
+  authToken?: string;
+}
 
-// ============================================
-// JXA execution
-// ============================================
+function getPrefs(): Preferences {
+  return getPreferenceValues<Preferences>();
+}
 
-async function jxa(script: string) {
-  const result = await runAppleScript(`(function(){${script}})()`, {
-    humanReadableOutput: false,
-    language: "JavaScript",
-    timeout: 60 * 1000,
+/**
+ * Serializes an object to a Things URL scheme query string.
+ * - Filters out null/undefined and empty string values
+ * - URL-encodes keys and values
+ * - Booleans become "true"/"false" strings (false is NOT filtered out)
+ */
+function qs(params: object): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(params) as [string, unknown][]) {
+    if (value === null || value === undefined || value === "") continue;
+    const encodedKey = encodeURIComponent(key);
+    const encodedValue = encodeURIComponent(String(value));
+    parts.push(`${encodedKey}=${encodedValue}`);
+  }
+  return parts.join("&");
+}
+
+/**
+ * Opens a Things URL scheme in the background (no focus steal).
+ */
+async function openThingsUrl(url: string): Promise<void> {
+  await runAppleScript(`do shell script "open -g '${url.replace(/'/g, "\\'")}'"`, {
+    timeout: 10000,
   });
-
-  if (!result) return;
-  return JSON.parse(result.replace(/:\s*undefined/g, ": null"));
 }
 
-// ============================================
-// URL scheme
-// ============================================
+// ─── Todo write operations ────────────────────────────────────────────────────
 
-const asyncExec = promisify(exec);
-
-async function openThingsURL(url: string) {
-  await asyncExec(`open -g "${url}"`);
+/**
+ * Creates a new todo via the Things URL scheme.
+ * Does not require an auth token.
+ */
+export async function addTodo(params: AddTodoParams): Promise<void> {
+  const query = qs(params);
+  await openThingsUrl(`things:///add?${query}`);
 }
 
-function qs(params: Record<string, unknown>): string {
-  return Object.entries(params)
-    .filter(([, v]) => v != null && v !== "")
-    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
-    .join("&");
+/**
+ * Updates an existing todo via the Things URL scheme.
+ * Requires an auth token configured in extension preferences.
+ */
+export async function updateTodo(params: UpdateTodoParams): Promise<void> {
+  const prefs = getPrefs();
+  if (!prefs.authToken) {
+    throw new Error(
+      "An auth token is required to update todos. " +
+        "Configure it in extension preferences. " +
+        "Get it from Things → Settings → General → Enable Things URLs → Manage.",
+    );
+  }
+  const query = qs({ ...params, "auth-token": prefs.authToken });
+  await openThingsUrl(`things:///update?${query}`);
 }
 
-// ============================================
-// Todos
-// ============================================
-
-export async function addTodo(params: AddTodoParams) {
-  await openThingsURL(`things:///add?${qs(params)}`);
+/**
+ * Deletes a todo via JXA.
+ * Does not require an auth token.
+ */
+export async function deleteTodo(todoId: string): Promise<void> {
+  await runAppleScript(
+    `
+    var things = Application("Things 3");
+    var todo = things.toDos.byId("${todoId.replace(/"/g, '\\"')}");
+    things.delete(todo);
+    `,
+    { language: "JavaScript" },
+  );
 }
 
-export async function updateTodo(id: string, params: UpdateTodoParams) {
-  const { authToken } = preferences;
-  if (!authToken) throw new Error("unauthorized");
-  await openThingsURL(`things:///update?${qs({ "auth-token": authToken, id, ...params })}`);
+/**
+ * Sets a specific property on a todo via JXA.
+ * Does not require an auth token.
+ */
+export async function setTodoProperty(todoId: string, key: TodoPropertyKey, value: string): Promise<void> {
+  // JSON-encode to safely embed value in JXA
+  const safeValue = JSON.stringify(value);
+  await runAppleScript(
+    `
+    var things = Application("Things 3");
+    var todo = things.toDos.byId("${todoId.replace(/"/g, '\\"')}");
+    todo.${key}(${safeValue});
+    `,
+    { language: "JavaScript" },
+  );
 }
 
-export async function deleteTodo(todoId: string) {
-  await jxa(`
-    const things = Application('${preferences.thingsAppIdentifier}');
-    things.delete(things.toDos.byId('${todoId}'));
-  `);
+// ─── Project write operations ─────────────────────────────────────────────────
+
+/**
+ * Creates a new project via the Things URL scheme.
+ * Does not require an auth token.
+ */
+export async function addProject(params: AddProjectParams): Promise<void> {
+  const query = qs(params);
+  await openThingsUrl(`things:///add-project?${query}`);
 }
 
-export async function setTodoProperty(todoId: string, key: string, value: string) {
-  await jxa(`
-    const things = Application('${preferences.thingsAppIdentifier}');
-    things.toDos.byId('${todoId}').${key} = '${value}';
-  `);
+/**
+ * Updates an existing project via the Things URL scheme.
+ * Requires an auth token configured in extension preferences.
+ */
+export async function updateProject(projectId: string, params: Omit<UpdateProjectParams, "id">): Promise<void> {
+  const prefs = getPrefs();
+  if (!prefs.authToken) {
+    throw new Error(
+      "An auth token is required to update projects. " +
+        "Configure it in extension preferences. " +
+        "Get it from Things → Settings → General → Enable Things URLs → Manage.",
+    );
+  }
+  const query = qs({ id: projectId, ...params, "auth-token": prefs.authToken });
+  await openThingsUrl(`things:///update-project?${query}`);
 }
 
-// ============================================
-// Projects
-// ============================================
-
-export async function addProject(params: AddProjectParams) {
-  await openThingsURL(`things:///add-project?${qs(params)}`);
+/**
+ * Deletes a project via JXA.
+ * Does not require an auth token.
+ */
+export async function deleteProject(projectId: string): Promise<void> {
+  await runAppleScript(
+    `
+    var things = Application("Things 3");
+    var project = things.projects.byId("${projectId.replace(/"/g, '\\"')}");
+    things.delete(project);
+    `,
+    { language: "JavaScript" },
+  );
 }
 
-export async function updateProject(id: string, params: UpdateProjectParams) {
-  const { authToken } = preferences;
-  if (!authToken) throw new Error("unauthorized");
-  await openThingsURL(`things:///update-project?${qs({ "auth-token": authToken, id, ...params })}`);
-}
+// ─── Batch JSON URL scheme ────────────────────────────────────────────────────
 
-export async function deleteProject(projectId: string) {
-  await jxa(`
-    const things = Application('${preferences.thingsAppIdentifier}');
-    things.delete(things.projects.byId('${projectId}'));
-  `);
-}
-
-// ============================================
-// JSON (batch create/update via things:///json)
-// ============================================
-
-export async function addJson(items: JsonItem[]) {
-  const { authToken } = preferences;
-  const data = encodeURIComponent(JSON.stringify(items));
-  const token = authToken ? `&auth-token=${encodeURIComponent(authToken)}` : "";
-  await openThingsURL(`things:///json?data=${data}${token}`);
+/**
+ * Batch create/update todos and projects via the Things JSON URL scheme.
+ * Auth token is optional for creates; required for updates.
+ *
+ * IMPORTANT: This is fire-and-forget. There is no success/error callback.
+ * Verify results by querying the database after the call.
+ *
+ * @param jsonData - A JSON array string of Things JSON items
+ */
+export async function addJson(jsonData: string): Promise<void> {
+  const prefs = getPrefs();
+  let url = `things:///json?data=${encodeURIComponent(jsonData)}`;
+  if (prefs.authToken) {
+    url += `&auth-token=${encodeURIComponent(prefs.authToken)}`;
+  }
+  await openThingsUrl(url);
 }
