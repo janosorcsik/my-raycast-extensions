@@ -1,15 +1,21 @@
 import { searchChats } from "swift:../../swift/imessage";
 
-type Input = {
+export type Input = {
   /**
-   * The search term to search for in the contacts list. To optimize your chances of getting results, you can include more terms by separating them with spaces.
+   * The name or partial name to search for.
+   * Can be a contact name (e.g. "John"), group name, or phone number.
    */
   searchTerm: string;
 };
 
-export default async function (input: Input) {
+/**
+ * Finds iMessage and SMS conversations matching the given search term.
+ * Searches contact names and group chat names.
+ * Use the returned `chatIdentifier` with `search-latest-messages` to read messages.
+ */
+export default async function (input: Input): Promise<unknown[] | string> {
   try {
-    const chats = await searchChats(input.searchTerm || null);
+    const chats = await searchChats(input.searchTerm);
 
     if (chats.length === 0) {
       return "No contacts were found.";
@@ -17,10 +23,13 @@ export default async function (input: Input) {
 
     return chats;
   } catch (error) {
-    if (error instanceof Error && error.message.includes("database")) {
-      return "The user can't access the chat database";
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.toLowerCase().includes("database")) {
+      return "Cannot access iMessage database. Please grant Full Disk Access to Raycast in System Settings → Privacy & Security → Full Disk Access.";
     }
-
-    return "An error occurred while searching for chats";
+    if (message.toLowerCase().includes("contacts")) {
+      return "Cannot access Contacts. Please grant Contacts permission to Raycast in System Settings → Privacy & Security → Contacts.";
+    }
+    return `Error: ${message}`;
   }
 }

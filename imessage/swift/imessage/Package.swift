@@ -3,7 +3,7 @@
 import PackageDescription
 
 let package = Package(
-  name: "iMessage",
+  name: "imessage",
   platforms: [
     .macOS(.v15)
   ],
@@ -12,7 +12,7 @@ let package = Package(
   ],
   targets: [
     .executableTarget(
-      name: "iMessage",
+      name: "imessage",
       dependencies: [
         .product(name: "RaycastSwiftMacros", package: "extensions-swift-tools"),
         .product(name: "RaycastSwiftPlugin", package: "extensions-swift-tools"),
