@@ -12,14 +12,15 @@ export type Input = {
    */
   chatIdentifier?: string;
   /**
-   * ISO 8601 cursor for pagination. Pass the `date` of the oldest message from
-   * the previous response to load older messages.
+   * ISO 8601 cursor for pagination. To load older messages, pass the `date` of
+   * the first (oldest) message in the previous response — that is, the message
+   * at index 0, since results are returned oldest-first.
    */
   before?: string;
 };
 
 /**
- * Fetches up to 50 messages from iMessage/SMS, newest first.
+ * Fetches up to 50 messages from iMessage/SMS, returned in chronological order (oldest first, newest last).
  * Optionally scoped to a specific chat and/or filtered by text.
  * Use `before` for cursor-based pagination to load older messages.
  */

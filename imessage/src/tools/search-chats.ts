@@ -3,7 +3,9 @@ import { searchChats } from "swift:../../swift/imessage";
 export type Input = {
   /**
    * The name or partial name to search for.
-   * Can be a contact name (e.g. "John"), group name, or phone number.
+   * Can be a contact name (e.g. "John") or a group chat name.
+   * Phone numbers are only matched if they are saved in the user's Contacts.
+   * Pass an empty string to return all recent group chats and phone-based conversations.
    */
   searchTerm: string;
 };
