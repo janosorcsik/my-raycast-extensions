@@ -6,8 +6,13 @@ interface Preferences {
   authToken?: string;
 }
 
-function getPrefs(): Preferences {
-  return getPreferenceValues<Preferences>();
+
+function missingAuthTokenError(subject: string): Error {
+  return new Error(
+    `An auth token is required to update ${subject}. ` +
+      "Configure it in extension preferences. " +
+      "Get it from Things → Settings → General → Enable Things URLs → Manage.",
+  );
 }
 
 /**
@@ -31,7 +36,7 @@ function qs(params: object): string {
  * Opens a Things URL scheme in the background (no focus steal).
  */
 async function openThingsUrl(url: string): Promise<void> {
-  await runAppleScript(`do shell script "open -g '${url.replace(/'/g, "\\'")}'"`, {
+  await runAppleScript(`do shell script "open -g '${url.replace(/'/g, "%27")}'"`, {
     timeout: 10000,
   });
 }
@@ -52,13 +57,9 @@ export async function addTodo(params: AddTodoParams): Promise<void> {
  * Requires an auth token configured in extension preferences.
  */
 export async function updateTodo(params: UpdateTodoParams): Promise<void> {
-  const prefs = getPrefs();
+  const prefs = getPreferenceValues<Preferences>();
   if (!prefs.authToken) {
-    throw new Error(
-      "An auth token is required to update todos. " +
-        "Configure it in extension preferences. " +
-        "Get it from Things → Settings → General → Enable Things URLs → Manage.",
-    );
+    throw missingAuthTokenError("todos");
   }
   const query = qs({ ...params, "auth-token": prefs.authToken });
   await openThingsUrl(`things:///update?${query}`);
@@ -84,13 +85,22 @@ export async function deleteTodo(todoId: string): Promise<void> {
  * Does not require an auth token.
  */
 export async function setTodoProperty(todoId: string, key: TodoPropertyKey, value: string): Promise<void> {
-  // JSON-encode to safely embed value in JXA
-  const safeValue = JSON.stringify(value);
+  const safeId = todoId.replace(/"/g, '\\"');
+
+  let valueExpr: string;
+  if (key === "dueDate" || key === "activationDate" || key === "completionDate" || key === "cancellationDate") {
+    // Things 3 JXA requires Date objects for date properties; plain strings crash
+    valueExpr = `new Date(${JSON.stringify(value)})`;
+  } else {
+    // name, notes, status, tagNames all accept plain strings
+    valueExpr = JSON.stringify(value);
+  }
+
   await runAppleScript(
     `
     var things = Application("Things 3");
-    var todo = things.toDos.byId("${todoId.replace(/"/g, '\\"')}");
-    todo.${key}(${safeValue});
+    var todo = things.toDos.byId("${safeId}");
+    todo.${key} = ${valueExpr};
     `,
     { language: "JavaScript" },
   );
@@ -112,13 +122,9 @@ export async function addProject(params: AddProjectParams): Promise<void> {
  * Requires an auth token configured in extension preferences.
  */
 export async function updateProject(projectId: string, params: Omit<UpdateProjectParams, "id">): Promise<void> {
-  const prefs = getPrefs();
+  const prefs = getPreferenceValues<Preferences>();
   if (!prefs.authToken) {
-    throw new Error(
-      "An auth token is required to update projects. " +
-        "Configure it in extension preferences. " +
-        "Get it from Things → Settings → General → Enable Things URLs → Manage.",
-    );
+    throw missingAuthTokenError("projects");
   }
   const query = qs({ id: projectId, ...params, "auth-token": prefs.authToken });
   await openThingsUrl(`things:///update-project?${query}`);
@@ -148,13 +154,15 @@ export async function deleteProject(projectId: string): Promise<void> {
  * IMPORTANT: This is fire-and-forget. There is no success/error callback.
  * Verify results by querying the database after the call.
  *
+ * Auth token is required for all operations (both creates and updates).
+ *
  * @param jsonData - A JSON array string of Things JSON items
  */
 export async function addJson(jsonData: string): Promise<void> {
-  const prefs = getPrefs();
-  let url = `things:///json?data=${encodeURIComponent(jsonData)}`;
-  if (prefs.authToken) {
-    url += `&auth-token=${encodeURIComponent(prefs.authToken)}`;
+  const prefs = getPreferenceValues<Preferences>();
+  if (!prefs.authToken) {
+    throw missingAuthTokenError("todos and projects");
   }
+  const url = `things:///json?data=${encodeURIComponent(jsonData)}&auth-token=${encodeURIComponent(prefs.authToken)}`;
   await openThingsUrl(url);
 }

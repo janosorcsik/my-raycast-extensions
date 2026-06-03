@@ -70,6 +70,7 @@ import RaycastSwiftMacros
                 t.title LIKE '%\(safeQuery)%' ESCAPE '\\\\'
                 OR t.notes LIKE '%\(safeQuery)%' ESCAPE '\\\\'
             )
+            \(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)
             """
         return try queryTodosSummary(db: db, where: whereClause)
     }

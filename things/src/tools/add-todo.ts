@@ -5,7 +5,7 @@ type Input = {
   title: string;
   /** Notes for the to-do */
   notes?: string;
-  /** When to schedule: "today", "tomorrow", "evening", "anytime", "someday", or a date "YYYY-MM-DD" */
+  /** When to schedule: "today", "tomorrow", "evening", "anytime", "someday", or a date "YYYY-MM-DD". Omit entirely when adding to Inbox — do not pass "anytime" for Inbox items. */
   when?: string;
   /** Deadline in YYYY-MM-DD format */
   deadline?: string;
@@ -15,7 +15,7 @@ type Input = {
   checklistItems?: string;
   /** Project or area UUID to add the to-do into */
   listId?: string;
-  /** Project or area name (alternative to listId) */
+  /** Project or area name (alternative to listId). Always pass "Inbox" when the to-do should go to the Inbox. */
   list?: string;
   /** Heading title within a project */
   heading?: string;

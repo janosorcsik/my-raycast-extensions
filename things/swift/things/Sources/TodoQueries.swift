@@ -7,8 +7,9 @@ struct TodoSummary: Codable {
     let id: String
     let name: String
     let dueDate: String?
-    let dueDateIsRecurring: Bool?
+    let dueDateIsRecurring: Bool
     let activationDate: String?
+    let isRecurring: Bool
     let projectName: String?
     let areaName: String?
 }
@@ -17,7 +18,7 @@ struct TodoDetails: Codable {
     let id: String
     let name: String
     let dueDate: String?
-    let dueDateIsRecurring: Bool?
+    let dueDateIsRecurring: Bool
     let activationDate: String?
     let projectName: String?
     let areaName: String?
@@ -40,6 +41,7 @@ private let SELECT_SUMMARY = """
     t.startDate,
     NULLIF(t.rt1_nextInstanceStartDate, \(NEXT_INSTANCE_PLACEHOLDER)) as nextInstanceStartDate,
     t.rt1_recurrenceRule,
+    (t.rt1_recurrenceRule IS NOT NULL OR t.rt1_repeatingTemplate IS NOT NULL) as isRecurring,
     p.title as projectName,
     COALESCE(a.title, pa.title) as areaName
     """
@@ -53,7 +55,7 @@ private let SELECT_DETAIL = """
     t.startDate,
     NULLIF(t.rt1_nextInstanceStartDate, \(NEXT_INSTANCE_PLACEHOLDER)) as nextInstanceStartDate,
     t.rt1_recurrenceRule,
-    (t.rt1_recurrenceRule IS NOT NULL) as isRecurring,
+    (t.rt1_recurrenceRule IS NOT NULL OR t.rt1_repeatingTemplate IS NOT NULL) as isRecurring,
     p.uuid as projectId,
     p.title as projectName,
     COALESCE(a.uuid, pa.uuid) as areaId,
@@ -73,7 +75,6 @@ private let JOIN_SUMMARY = """
     LEFT JOIN TMArea a ON t.area = a.uuid
     """
 
-private let JOIN_DETAIL = JOIN_SUMMARY
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -96,8 +97,9 @@ private func todoSummaryFromRow(_ row: Row) -> TodoSummary? {
         id: id,
         name: name,
         dueDate: effectiveDeadline,
-        dueDateIsRecurring: dueDateIsRecurring ? true : nil,
+        dueDateIsRecurring: dueDateIsRecurring,
         activationDate: effectiveStartDate,
+        isRecurring: row.bool("isRecurring"),
         projectName: row.string("projectName"),
         areaName: row.string("areaName")
     )
@@ -125,7 +127,7 @@ private func todoDetailsFromRow(_ row: Row, checklistItems: [ChecklistItem]) -> 
         id: id,
         name: name,
         dueDate: effectiveDeadline,
-        dueDateIsRecurring: dueDateIsRecurring ? true : nil,
+        dueDateIsRecurring: dueDateIsRecurring,
         activationDate: effectiveStartDate,
         projectName: row.string("projectName"),
         areaName: row.string("areaName"),
@@ -142,13 +144,25 @@ private func todoDetailsFromRow(_ row: Row, checklistItems: [ChecklistItem]) -> 
 /// Returns the encoded "end of today" boundary for SQL date comparisons.
 /// Always recomputed at call time based on the current calendar date.
 private func getEndOfToday() -> Int64 {
-    let now = Date()
-    let cal = Calendar.current
-    let year = cal.component(.year, from: now)
-    let month = cal.component(.month, from: now)
-    let day = cal.component(.day, from: now)
-    return encodeThingsDate(year: year, month: month, day: day) + 127
+    let c = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+    return encodeThingsDate(year: c.year!, month: c.month!, day: c.day!) + 127
 }
+
+/// Excludes recurring master tasks that have at least one active (open, non-trashed) instance.
+/// When an instance exists, the master is a "template" and should not appear alongside it.
+let EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE = """
+
+    AND NOT (
+        t.rt1_repeatingTemplate IS NULL
+        AND t.rt1_recurrenceRule IS NOT NULL
+        AND EXISTS (
+            SELECT 1 FROM TMTask i
+            WHERE i.rt1_repeatingTemplate = t.uuid
+              AND i.trashed = 0
+              AND i.status = 0
+        )
+    )
+    """
 
 /// Returns the WHERE clause for the given list name.
 /// All clauses include the base filter (type=0, trashed=0, status=0).
@@ -156,17 +170,17 @@ private func listWhere(_ listName: String) -> String {
     let todayEnd = getEndOfToday()
     switch listName.lowercased() {
     case "inbox":
-        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 0"
+        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 0\(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)"
     case "today":
-        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 1 AND t.startDate IS NOT NULL AND t.startDate <= \(todayEnd)"
+        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 1 AND t.startDate IS NOT NULL AND t.startDate <= \(todayEnd)\(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)"
     case "anytime":
-        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 1 AND (t.startDate IS NULL OR t.startDate > \(todayEnd))"
+        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 1 AND (t.startDate IS NULL OR t.startDate > \(todayEnd))\(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)"
     case "upcoming":
-        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 2 AND t.startDate IS NOT NULL"
+        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 2 AND t.startDate IS NOT NULL\(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)"
     case "someday":
-        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 2 AND t.startDate IS NULL"
+        return "t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.start = 2 AND t.startDate IS NULL\(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)"
     default:
-        return "t.type = 0 AND t.trashed = 0 AND t.status = 0"
+        return "t.type = 0 AND t.trashed = 0 AND t.status = 0\(EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE)"
     }
 }
 
@@ -187,9 +201,8 @@ func queryTodosSummary(db: OpaquePointer, where whereClause: String) throws -> [
     var todos: [TodoSummary] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
         let row = Row(stmt)
-        if let todo = todoSummaryFromRow(row) {
-            todos.append(todo)
-        }
+        guard let todo = todoSummaryFromRow(row) else { continue }
+        todos.append(todo)
     }
     return todos
 }
@@ -198,7 +211,7 @@ func queryTodosSummary(db: OpaquePointer, where whereClause: String) throws -> [
 func queryTodoDetails(db: OpaquePointer, todoId: String) throws -> TodoDetails? {
     let sql = """
         SELECT \(SELECT_DETAIL)
-        \(JOIN_DETAIL)
+        \(JOIN_SUMMARY)
         WHERE t.uuid = '\(q(todoId))'
           AND t.type = 0
           AND t.trashed = 0
@@ -221,7 +234,7 @@ func queryTodosDetails(db: OpaquePointer, todoIds: [String]) throws -> [TodoDeta
     let inList = todoIds.map { "'\(q($0))'" }.joined(separator: ", ")
     let sql = """
         SELECT \(SELECT_DETAIL)
-        \(JOIN_DETAIL)
+        \(JOIN_SUMMARY)
         WHERE t.uuid IN (\(inList))
           AND t.type = 0
           AND t.trashed = 0
@@ -263,5 +276,5 @@ func buildTodosWhereClause(listName: String?, projectId: String?, areaId: String
         conditions.append("t.project IS NULL")
     }
 
-    return conditions.joined(separator: " AND ")
+    return conditions.joined(separator: " AND ") + EXCLUDE_MASTER_WITH_ACTIVE_INSTANCE
 }

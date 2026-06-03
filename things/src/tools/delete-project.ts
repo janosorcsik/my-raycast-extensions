@@ -15,7 +15,7 @@ export const confirmation: Tool.Confirmation<Input> = async ({ projectId }) => {
   const project = await getProjectDetails(projectId);
   return {
     message: "Are you sure you want to delete the project?",
-    info: [{ name: "Project", value: project?.name ?? undefined }],
+    info: [{ name: "Project", value: project?.name }],
   };
 };
 

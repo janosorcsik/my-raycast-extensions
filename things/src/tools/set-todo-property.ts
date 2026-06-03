@@ -10,7 +10,10 @@ export type Input = {
    */
   key: TodoPropertyKey;
   /**
-   * Value to set. When key is "status", must be one of: "open", "completed", "canceled".
+   * Value to set.
+   * - When key is "status": must be one of "open", "completed", "canceled".
+   * - When key is "tagNames": a plain string tag name (e.g. "work"). To set multiple tags, call this tool once per tag or use update-todo with the "tags" field instead.
+   * - When key is a date field (dueDate, activationDate, completionDate, cancellationDate): ISO 8601 date string.
    */
   value: string;
 };

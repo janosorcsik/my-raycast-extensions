@@ -54,7 +54,7 @@
     {
       "name": "get-todos-details",
       "title": "Get To-Dos Details",
-      "description": "Get full details of multiple to-dos by their IDs in a single batch call. Returns notes, checklist items, tags, dates, project, area for each. Always prefer this over calling get-todo-details multiple times in a loop."
+      "description": "Get full details of multiple to-dos by their IDs in a single batch call. Pass todoIds as a comma-separated string of UUIDs. Returns notes, checklist items, tags, dates, project, area for each. Always prefer this over calling get-todo-details multiple times in a loop."
     },
     {
       "name": "search-todos",
@@ -74,7 +74,7 @@
     {
       "name": "set-todo-property",
       "title": "Set To-Do Property",
-      "description": "Set a single property on a to-do via JXA. Prefer this over update-todo when changing only one field (e.g. marking complete, changing status). Allowed keys: name, notes, status (open/completed/canceled), tagNames, dueDate, activationDate."
+      "description": "Set a single property on a to-do via JXA. Prefer this over update-todo when changing only one field (e.g. marking complete, changing status). Allowed keys: name, notes, status (open/completed/canceled), tagNames, dueDate, activationDate, completionDate, cancellationDate."
     },
     {
       "name": "delete-todo",
@@ -128,7 +128,7 @@
     "typescript": "^6.0.3"
   },
   "scripts": {
-    "build": "ray build -e dist -o dist",
+    "build": "ray build",
     "dev": "ray develop",
     "fix-lint": "ray lint --fix",
     "lint": "ray lint"

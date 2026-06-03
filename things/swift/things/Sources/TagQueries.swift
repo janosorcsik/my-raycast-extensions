@@ -17,9 +17,8 @@ func queryTags(db: OpaquePointer) throws -> [String] {
     var tags: [String] = []
     while sqlite3_step(stmt) == SQLITE_ROW {
         let row = Row(stmt)
-        if let title = row.string("title") {
-            tags.append(title)
-        }
+        guard let title = row.string("title") else { continue }
+        tags.append(title)
     }
     return tags
 }

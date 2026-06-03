@@ -17,7 +17,6 @@ func queryChecklistItems(db: OpaquePointer, todoId: String) throws -> [Checklist
         SELECT uuid, title, status
         FROM TMChecklistItem
         WHERE task = '\(q(todoId))'
-          AND trashed = 0
         ORDER BY "index"
         """
 
@@ -45,7 +44,6 @@ func queryChecklistItemsBatch(db: OpaquePointer, todoIds: [String]) throws -> [S
         SELECT uuid, title, status, task
         FROM TMChecklistItem
         WHERE task IN (\(inList))
-          AND trashed = 0
         ORDER BY task, "index"
         """
 

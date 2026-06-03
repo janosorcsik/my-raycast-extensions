@@ -15,7 +15,7 @@ export const confirmation: Tool.Confirmation<Input> = async ({ todoId }) => {
   const todo = await getTodoDetails(todoId);
   return {
     message: "Are you sure you want to delete the to-do?",
-    info: [{ name: "To-Do", value: todo?.name ?? undefined }],
+    info: [{ name: "To-Do", value: todo?.name }],
   };
 };
 

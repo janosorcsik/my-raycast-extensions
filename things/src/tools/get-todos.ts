@@ -18,7 +18,12 @@ export type Input = {
   areaId?: string;
 };
 
+const VALID_LIST_NAMES = ["inbox", "today", "anytime", "upcoming", "someday"] as const;
+
 export default async function tool(input: Input) {
+  if (input.listName !== undefined && !VALID_LIST_NAMES.includes(input.listName as (typeof VALID_LIST_NAMES)[number])) {
+    throw new Error(`Invalid listName: "${input.listName}". Must be one of: ${VALID_LIST_NAMES.join(", ")}.`);
+  }
   const todos = await getTodos(input.listName || null, input.projectId || null, input.areaId || null);
   return todos;
 }
