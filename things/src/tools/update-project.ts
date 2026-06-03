@@ -1,43 +1,40 @@
 import { updateProject } from "../write";
 
 type Input = {
-  /** The project ID to update */
-  projectId: string;
+  /** UUID of the project to update */
+  id: string;
   /** New title */
   title?: string;
   /** Replace notes */
   notes?: string;
-  /** Prepend text to notes */
-  "prepend-notes"?: string;
-  /** Append text to notes */
-  "append-notes"?: string;
-  /** Reschedule: today, tomorrow, evening, anytime, someday, or YYYY-MM-DD date */
+  /** Prepend text to existing notes */
+  prepend?: string;
+  /** Append text to existing notes */
+  append?: string;
+  /** Reschedule: "today", "tomorrow", "evening", "anytime", "someday", or a date "YYYY-MM-DD" */
   when?: string;
-  /** Deadline in YYYY-MM-DD format, or empty string to remove */
+  /** Deadline in YYYY-MM-DD format */
   deadline?: string;
-  /** Replace tags (comma-separated) */
+  /** Comma-separated tags — replaces existing tags */
   tags?: string;
-  /** Add tags (comma-separated) without removing existing */
-  "add-tags"?: string;
-  /** Move to area by ID */
-  "area-id"?: string;
+  /** Comma-separated tags to add without removing existing */
+  addTags?: string;
+  /** Move to area by UUID */
+  areaId?: string;
+  /** Move to area by name */
+  area?: string;
   /** Mark as completed */
   completed?: boolean;
   /** Mark as canceled */
   canceled?: boolean;
+  /** Creation date in ISO 8601 format */
+  creationDate?: string;
+  /** Completion date in ISO 8601 format */
+  completionDate?: string;
 };
 
-export default async function ({ projectId, ...params }: Input) {
-  try {
-    return await updateProject(projectId, params);
-  } catch (error) {
-    if (error instanceof Error && error.message === "unauthorized") {
-      return {
-        error: "No token provided",
-        message:
-          "Add your Things token in the extension settings. go to Things → Settings → General → Enable Things URLs → Manage",
-      };
-    }
-    throw error;
-  }
+export default async function tool(input: Input) {
+  const { id, ...params } = input;
+  await updateProject(id, params);
+  return { success: true };
 }

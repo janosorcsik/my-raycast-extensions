@@ -1,10 +1,14 @@
 import { getTodoDetails } from "swift:../../swift/things";
 
-type Input = {
-  /** The todo ID to get full details for */
+export type Input = {
+  /** UUID of the todo to fetch */
   todoId: string;
 };
 
-export default async function ({ todoId }: Input) {
-  return await getTodoDetails(todoId);
+export default async function tool(input: Input) {
+  const todo = await getTodoDetails(input.todoId);
+  if (!todo) {
+    throw new Error(`Todo not found: ${input.todoId}`);
+  }
+  return todo;
 }

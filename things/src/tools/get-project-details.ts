@@ -1,10 +1,14 @@
 import { getProjectDetails } from "swift:../../swift/things";
 
-type Input = {
-  /** The project ID to get details for */
+export type Input = {
+  /** UUID of the project to fetch */
   projectId: string;
 };
 
-export default async function ({ projectId }: Input) {
-  return await getProjectDetails(projectId);
+export default async function tool(input: Input) {
+  const project = await getProjectDetails(input.projectId);
+  if (!project) {
+    throw new Error(`Project not found: ${input.projectId}`);
+  }
+  return project;
 }

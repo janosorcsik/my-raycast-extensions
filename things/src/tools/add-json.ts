@@ -1,41 +1,32 @@
 import { addJson } from "../write";
 
-type Input = {
+export type Input = {
   /**
-   * JSON string — array of Things items to create or update in a single atomic call.
+   * A JSON array string containing Things JSON items (todos and/or projects).
+   * Accepted as a raw string to avoid Raycast array serialization limitations.
    *
-   * Each element is a to-do or project object with these fields:
-   *   type: "to-do" | "project"
-   *   operation: "create" (default) | "update"
-   *   id: string (required for update)
-   *   attributes: object with title, notes, when, deadline, tags (array), etc.
+   * Example:
+   * '[{"type":"to-do","attributes":{"title":"Buy milk"}}]'
    *
-   * Projects support a nested "items" array (create only) containing to-do and heading objects:
-   *   { type: "heading", attributes: { title: string } }
-   *   { type: "to-do", attributes: { title: string, ... } }
-   *
-   * Example — project with heading and to-dos:
-   * [{"type":"project","attributes":{"title":"My Project","items":[{"type":"heading","attributes":{"title":"Phase 1"}},{"type":"to-do","attributes":{"title":"First task"}}]}}]
-   *
-   * Example — update existing to-do:
-   * [{"type":"to-do","operation":"update","id":"<id>","attributes":{"deadline":"2025-12-31"}}]
-   *
-   * Example — batch create to-dos with tags:
-   * [{"type":"to-do","attributes":{"title":"Task A","tags":["work","urgent"]}},{"type":"to-do","attributes":{"title":"Task B","tags":["work"]}}]
+   * IMPORTANT: This operation is fire-and-forget. There is no success/error callback.
+   * Verify results by querying the database after the call.
    */
-  items: string;
+  jsonData: string;
 };
 
-export default async function (input: Input) {
+export default async function tool(input: Input) {
+  // Validate that jsonData is a JSON array before passing to Things
   let parsed: unknown;
   try {
-    parsed = JSON.parse(input.items);
+    parsed = JSON.parse(input.jsonData);
   } catch {
-    return { error: "Invalid JSON", message: "The items field must be a valid JSON string." };
+    throw new Error("jsonData must be valid JSON.");
   }
+
   if (!Array.isArray(parsed)) {
-    return { error: "Invalid input", message: "The items JSON must be an array." };
+    throw new Error("jsonData must be a JSON array.");
   }
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return await addJson(parsed as any[]);
+
+  await addJson(input.jsonData);
+  return { success: true };
 }

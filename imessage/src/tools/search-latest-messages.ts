@@ -1,28 +1,30 @@
 import { searchMessages } from "swift:../../swift/imessage";
 
-type Input = {
+export type Input = {
   /**
-   * Optional text to filter messages by content or sender name.
-   * Omit this parameter (or leave it empty) to retrieve the latest messages without any filtering.
-   * Only provide a value when the user explicitly wants to find messages containing specific words or from a specific person.
+   * Optional text to filter messages by. Matches against message text and sender name.
+   * Leave empty to fetch the most recent messages without filtering.
    */
   searchText?: string;
   /**
-   * Optional chat identifier to scope results to a specific conversation.
-   * Use the search-chats tool first to obtain the correct chat_identifier.
-   * Omit to search across all recent conversations.
+   * Scope results to a specific conversation.
+   * Use the `chatIdentifier` from `search-chats` to get this value.
    */
   chatIdentifier?: string;
   /**
-   * Optional ISO 8601 date string (e.g. "2024-03-15T10:30:00.000Z") used as a cursor for pagination.
-   * When provided, only messages sent BEFORE this date are returned.
-   * To load older messages, call this tool again with the `date` of the oldest message from the previous response.
-   * Omit to retrieve the most recent messages.
+   * ISO 8601 cursor for pagination. To load older messages, pass the `date` of
+   * the first (oldest) message in the previous response — that is, the message
+   * at index 0, since results are returned oldest-first.
    */
   before?: string;
 };
 
-export default async function (input: Input) {
+/**
+ * Fetches up to 50 messages from iMessage/SMS, returned in chronological order (oldest first, newest last).
+ * Optionally scoped to a specific chat and/or filtered by text.
+ * Use `before` for cursor-based pagination to load older messages.
+ */
+export default async function (input: Input): Promise<unknown[] | string> {
   try {
     const messages = await searchMessages(input.searchText || null, input.chatIdentifier || null, input.before || null);
 
@@ -32,10 +34,13 @@ export default async function (input: Input) {
 
     return messages;
   } catch (error) {
-    if (error instanceof Error && error.message.includes("database")) {
-      return "The user can't access the chat database";
+    const message = error instanceof Error ? error.message : String(error);
+    if (message.toLowerCase().includes("database")) {
+      return "Cannot access iMessage database. Please grant Full Disk Access to Raycast in System Settings → Privacy & Security → Full Disk Access.";
     }
-
-    return "An error occurred while searching for messages";
+    if (message.toLowerCase().includes("contacts")) {
+      return "Cannot access Contacts. Please grant Contacts permission to Raycast in System Settings → Privacy & Security → Contacts.";
+    }
+    return `Error: ${message}`;
   }
 }

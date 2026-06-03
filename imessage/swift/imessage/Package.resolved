@@ -1,4 +1,5 @@
 {
+  "originHash" : "6e90d1bf247935a1994ddcd4ef1d9b72d370d34ca4900608de3cda40113fe6a8",
   "pins" : [
     {
       "identity" : "extensions-swift-tools",
@@ -19,5 +20,5 @@
       }
     }
   ],
-  "version" : 2
+  "version" : 3
 }

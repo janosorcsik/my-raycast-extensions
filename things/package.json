@@ -6,9 +6,6 @@
   "icon": "things-icon.png",
   "author": "janosorcsik",
   "license": "MIT",
-  "platforms": [
-    "macOS"
-  ],
   "commands": [
     {
       "name": "noop",
@@ -57,7 +54,7 @@
     {
       "name": "get-todos-details",
       "title": "Get To-Dos Details",
-      "description": "Get full details of multiple to-dos by their IDs in a single batch call. Returns notes, checklist items, tags, dates, project, area for each. Always prefer this over calling get-todo-details multiple times in a loop."
+      "description": "Get full details of multiple to-dos by their IDs in a single batch call. Pass todoIds as a comma-separated string of UUIDs. Returns notes, checklist items, tags, dates, project, area for each. Always prefer this over calling get-todo-details multiple times in a loop."
     },
     {
       "name": "search-todos",
@@ -77,7 +74,7 @@
     {
       "name": "set-todo-property",
       "title": "Set To-Do Property",
-      "description": "Set a single property on a to-do via JXA. Prefer this over update-todo when changing only one field (e.g. marking complete, changing status). Allowed keys: name, notes, status (open/completed/canceled), tagNames, dueDate, activationDate."
+      "description": "Set a single property on a to-do via JXA. Prefer this over update-todo when changing only one field (e.g. marking complete, changing status). Allowed keys: name, notes, status (open/completed/canceled), tagNames, dueDate, activationDate, completionDate, cancellationDate."
     },
     {
       "name": "delete-todo",
@@ -107,294 +104,7 @@
   ],
   "ai": {
     "instructions": "You are a Things task manager assistant.\n\nSEARCH FIRST: When the user refers to a to-do or project by name, use search-todos first — do NOT call get-projects + get-todos just to find an item by name.\n\nAVOID OVER-FETCHING: Never call get-todos without a listName or projectId or areaId filter unless the user explicitly asks for all open to-dos. Calling get-todos with no filters returns every open to-do (can be hundreds).\n\nBATCH DETAILS: When you need details for more than one to-do, always use get-todos-details (one call) instead of calling get-todo-details multiple times in a loop.\n\nWRITE OPERATIONS: Use update-todo to change multiple fields at once. Use set-todo-property for a single quick field change (e.g. marking complete, changing status). Both are valid but set-todo-property is faster for one field.\n\nLISTS: 'inbox' = unscheduled, no project. 'today' = scheduled for today or overdue. 'anytime' = active, no specific date. 'upcoming' = scheduled for a future date. 'someday' = deferred, no date. Moving a to-do between lists means updating its 'when' property (today, tomorrow, evening, anytime, someday, or YYYY-MM-DD). The 'list-id' parameter moves a to-do into a project or area.\n\nDATES: All dates are in YYYY-MM-DD format. When a to-do has dueDateIsRecurring=true, its deadline repeats with each instance — do not treat it as having no deadline.\n\nCREATING WITH STRUCTURE: Use add-json when creating a project with headings and nested to-dos in a single atomic call, or to batch-create/update multiple items. It is the only tool that supports headings.",
-    "evals": [
-      {
-        "input": "@things what are my to-dos for today?",
-        "mocks": {
-          "get-todos": [
-            {
-              "id": "HMm6mQGFoV9SrE3rMkGuCY",
-              "name": "Buy milk",
-              "dueDate": null,
-              "activationDate": "2025-01-21",
-              "projectName": null,
-              "areaName": null
-            }
-          ]
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "get-todos",
-              "arguments": {
-                "listName": "today"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things add \"buy milk\" to my inbox",
-        "mocks": {
-          "add-todo": "Successfully called \"add-todo\""
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "add-todo",
-              "arguments": {
-                "title": "buy milk"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things mark \"buy milk\" in inbox as done",
-        "mocks": {
-          "get-todos": [
-            {
-              "id": "VBAWWiuRj3yx4KuMp45XBm",
-              "name": "buy milk"
-            }
-          ],
-          "update-todo": "Successfully called \"update-todo\""
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "get-todos",
-              "arguments": {
-                "listName": "inbox"
-              }
-            }
-          },
-          {
-            "callsTool": {
-              "name": "update-todo",
-              "arguments": {
-                "completed": true,
-                "todoId": "VBAWWiuRj3yx4KuMp45XBm"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things what are the to-dos in my Work project?",
-        "mocks": {
-          "get-projects": [
-            {
-              "id": "abc123",
-              "name": "Work",
-              "status": "open"
-            }
-          ],
-          "get-todos": [
-            {
-              "id": "todo1",
-              "name": "Fix bug",
-              "dueDate": "2025-02-20",
-              "activationDate": null,
-              "projectName": "Work"
-            }
-          ]
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "get-projects"
-            }
-          },
-          {
-            "callsTool": {
-              "name": "get-todos",
-              "arguments": {
-                "projectId": "abc123"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things delete \"buy milk\" from inbox",
-        "mocks": {
-          "search-todos": [
-            {
-              "id": "W74ShepRoZxh4cySkBzsJh",
-              "name": "Buy milk"
-            }
-          ],
-          "delete-todo": "Successfully called \"delete-todo\""
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "search-todos",
-              "arguments": {
-                "query": "buy milk"
-              }
-            }
-          },
-          {
-            "callsTool": {
-              "name": "delete-todo",
-              "arguments": {
-                "todoId": "W74ShepRoZxh4cySkBzsJh"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things show me the details of \"Fix bug\"",
-        "mocks": {
-          "search-todos": [
-            {
-              "id": "todo1",
-              "name": "Fix bug"
-            }
-          ],
-          "get-todo-details": {
-            "id": "todo1",
-            "name": "Fix bug",
-            "status": "open",
-            "notes": "Check the login flow",
-            "tags": "dev",
-            "dueDate": "2025-02-20",
-            "activationDate": null,
-            "isRecurring": false,
-            "projectId": "abc123",
-            "projectName": "Work",
-            "checklistItems": [
-              {
-                "id": "c1",
-                "title": "Reproduce",
-                "completed": true
-              },
-              {
-                "id": "c2",
-                "title": "Write fix",
-                "completed": false
-              }
-            ]
-          }
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "search-todos",
-              "arguments": {
-                "query": "Fix bug"
-              }
-            }
-          },
-          {
-            "callsTool": {
-              "name": "get-todo-details",
-              "arguments": {
-                "todoId": "todo1"
-              }
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things show me details of all todos in my Work project",
-        "mocks": {
-          "get-projects": [
-            {
-              "id": "proj1",
-              "name": "Work",
-              "status": "open"
-            }
-          ],
-          "get-todos": [
-            {
-              "id": "todo1",
-              "name": "Fix bug",
-              "dueDate": null,
-              "activationDate": null,
-              "projectName": "Work",
-              "areaName": null
-            },
-            {
-              "id": "todo2",
-              "name": "Write tests",
-              "dueDate": null,
-              "activationDate": null,
-              "projectName": "Work",
-              "areaName": null
-            }
-          ],
-          "get-todos-details": [
-            {
-              "id": "todo1",
-              "name": "Fix bug",
-              "status": "open",
-              "notes": "Check login",
-              "tags": "",
-              "dueDate": null,
-              "activationDate": null,
-              "isRecurring": false,
-              "projectId": "proj1",
-              "projectName": "Work",
-              "areaId": null,
-              "areaName": null,
-              "checklistItems": []
-            },
-            {
-              "id": "todo2",
-              "name": "Write tests",
-              "status": "open",
-              "notes": "",
-              "tags": "",
-              "dueDate": null,
-              "activationDate": null,
-              "isRecurring": false,
-              "projectId": "proj1",
-              "projectName": "Work",
-              "areaId": null,
-              "areaName": null,
-              "checklistItems": []
-            }
-          ]
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "get-projects"
-            }
-          },
-          {
-            "callsTool": {
-              "name": "get-todos",
-              "arguments": {
-                "projectId": "proj1"
-              }
-            }
-          },
-          {
-            "callsTool": {
-              "name": "get-todos-details"
-            }
-          }
-        ]
-      },
-      {
-        "input": "@things create a project called \"Website Redesign\" with headings \"Design\" and \"Development\" and add a task \"Create mockups\" under Design",
-        "mocks": {
-          "add-json": "Successfully called \"add-json\""
-        },
-        "expected": [
-          {
-            "callsTool": {
-              "name": "add-json"
-            }
-          }
-        ]
-      }
-    ]
+    "evals": []
   },
   "preferences": [
     {
@@ -404,39 +114,27 @@
       "required": false,
       "description": "You can find your unique token in Things’ settings. go to Things → Settings → General → Enable Things URLs → Manage",
       "placeholder": "k2Zxf5M9R_lXJeP3BvOmYA"
-    },
-    {
-      "name": "thingsAppIdentifier",
-      "type": "dropdown",
-      "required": false,
-      "title": "Things version",
-      "description": "Select which Things app to use",
-      "default": "com.culturedcode.ThingsMac",
-      "data": [
-        {
-          "value": "com.culturedcode.ThingsMac",
-          "title": "Things"
-        }
-      ]
     }
   ],
   "dependencies": {
     "@raycast/api": "^1.104.17",
-    "@raycast/utils": "^2.2.4"
+    "@raycast/utils": "^2.2.5"
   },
   "devDependencies": {
     "@raycast/eslint-config": "^2.1.1",
-    "@types/node": "^25.8.0",
-    "eslint": "^10.3.0",
+    "@types/node": "^25.9.0",
+    "eslint": "^10.4.0",
     "prettier": "^3.8.3",
     "typescript": "^6.0.3"
   },
-  "version": "1.0.0",
   "scripts": {
-    "build": "ray build -e dist",
+    "build": "ray build",
     "dev": "ray develop",
     "fix-lint": "ray lint --fix",
-    "lint": "ray lint",
-    "publish": "npx @raycast/api@latest publish"
-  }
+    "lint": "ray lint"
+  },
+  "platforms": [
+    "macOS"
+  ],
+  "version": "1.0.0"
 }

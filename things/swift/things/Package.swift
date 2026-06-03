@@ -3,7 +3,7 @@
 import PackageDescription
 
 let package = Package(
-  name: "Things",
+  name: "things",
   platforms: [
     .macOS(.v15)
   ],
@@ -12,7 +12,7 @@ let package = Package(
   ],
   targets: [
     .executableTarget(
-      name: "Things",
+      name: "things",
       dependencies: [
         .product(name: "RaycastSwiftMacros", package: "extensions-swift-tools"),
         .product(name: "RaycastSwiftPlugin", package: "extensions-swift-tools"),

@@ -1,132 +1,170 @@
 import Foundation
 import RaycastSwiftMacros
+import SQLite3
 
-private let tapbackPrefixes = [
-  "Loved ", "Liked ", "Disliked ", "Laughed at ", "Emphasized ", "Questioned "
-]
+// MARK: - Output types
 
-private func isAppleTapback(_ text: String) -> Bool {
-  tapbackPrefixes.contains { text.hasPrefix($0) }
+struct Chat: Codable {
+    let chatIdentifier: String
+    let displayName: String
+    let isGroup: Bool
+    let serviceName: String
+    let lastMessageDate: String?
 }
 
-@raycast func searchChats(searchText: String?) async throws -> [Chat] {
-  let rows = try queryChats(searchText: searchText)
-
-  var identifiers: Set<String> = []
-  for row in rows {
-    identifiers.insert(row.chatIdentifier)
-    if let parts = row.participants {
-      parts.split(separator: ",").forEach {
-        identifiers.insert($0.trimmingCharacters(in: .whitespaces))
-      }
-    }
-  }
-
-  let contactMap = try await resolveContacts(phoneNumbers: Array(identifiers))
-
-  var chats: [Chat] = rows.map { row in
-    let displayName = row.isGroup
-      ? resolveGroupDisplayName(
-          displayName: row.displayName,
-          participants: row.participants,
-          contactMap: contactMap
-        )
-      : resolveDisplayName(identifier: row.chatIdentifier, contactMap: contactMap)
-
-    let lastDate: String? = row.lastMessageDateRaw.map { appleNanosToISO($0) }
-
-    return Chat(
-      chatIdentifier: row.chatIdentifier,
-      displayName: displayName,
-      isGroup: row.isGroup,
-      serviceName: row.serviceName,
-      lastMessageDate: lastDate
-    )
-  }
-
-  if let searchText = searchText, !searchText.isEmpty {
-    let terms = searchText.lowercased().split(separator: " ").map(String.init).filter { !$0.isEmpty }
-    chats = chats.filter { chat in
-      fuzzySearch(text: "\(chat.chatIdentifier) \(chat.displayName)", terms: terms)
-    }
-  }
-
-  return Array(chats.prefix(50))
-}
-
-@raycast func searchMessages(
-  searchText: String?,
-  chatIdentifier: String?,
-  before: String?
-) async throws -> [Message] {
-  let rows = try queryMessages(chatIdentifier: chatIdentifier, before: before)
-
-  var identifiers: Set<String> = []
-  for row in rows {
-    identifiers.insert(row.chatIdentifier)
-    if let phone = row.senderPhone { identifiers.insert(phone) }
-  }
-
-  let contactMap = try await resolveContacts(phoneNumbers: Array(identifiers))
-
-  var seenGuids = Set<String>()
-  var orderedMessages: [Message] = []
-
-  for row in rows {
-    guard !seenGuids.contains(row.guid) else { continue }
-    guard let bodyText = extractText(attributedBody: row.attributedBody, text: row.text),
-          !bodyText.isEmpty else { continue }
-
-    seenGuids.insert(row.guid)
-
+struct Message: Codable {
     let sender: String
-    if row.isFromMe {
-      sender = "You"
-    } else if row.isGroup, let phone = row.senderPhone {
-      sender = resolveDisplayName(identifier: phone, contactMap: contactMap)
-    } else {
-      sender = resolveDisplayName(identifier: row.chatIdentifier, contactMap: contactMap)
+    let date: String
+    let text: String
+    let group: String?
+    let replyingTo: String?
+}
+
+// MARK: - Contact phone matching
+
+/// Returns the set of normalized phone numbers for contacts whose full name fuzzy-matches the search terms.
+private func matchedPhones(for searchText: String, in contactMap: [String: ContactItem]) -> Set<String>? {
+    let terms = searchText.split(separator: " ").map { String($0) }
+    guard !terms.isEmpty else { return nil }
+
+    var matched = Set<String>()
+    for (normalizedPhone, contact) in contactMap {
+        let fullName = "\(contact.givenName) \(contact.familyName)"
+        if fuzzySearch(text: fullName, terms: terms) {
+            matched.insert(normalizedPhone)
+        }
+    }
+    return matched.isEmpty ? nil : matched
+}
+
+// MARK: - Entry points
+
+@raycast func searchChats(searchText: String) throws -> [Chat] {
+    // 1. Resolve contacts
+    let contactMap = try resolveContacts()
+
+    // 2. Match search text against contact names → set of normalized phones
+    let allowedPhones = matchedPhones(for: searchText, in: contactMap)
+
+    // 3. Use search text as group name filter too
+    let groupTerm = searchText.isEmpty ? nil : searchText
+
+    // 4. Open database and query
+    var db: OpaquePointer?
+    guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK,
+          let db
+    else {
+        throw DatabaseError.openFailed("Could not open \(dbPath)")
+    }
+    defer { sqlite3_close(db) }
+
+    let chatRows = try queryChats(db: db, allowedIdentifiers: allowedPhones, groupSearchTerm: groupTerm)
+
+    // 5. Map to output Chat type, resolve display names
+    let chats: [Chat] = chatRows.map { row in
+        let displayName: String
+        if row.isGroup {
+            displayName = resolveGroupDisplayName(
+                displayName: row.displayName,
+                participants: row.participants,
+                contactMap: contactMap
+            )
+        } else {
+            displayName = resolveDisplayName(identifier: row.chatIdentifier, contactMap: contactMap)
+        }
+        let lastDate = row.lastMessageDateRaw.map { appleNanosToISO($0) }
+        return Chat(
+            chatIdentifier: row.chatIdentifier,
+            displayName: displayName,
+            isGroup: row.isGroup,
+            serviceName: row.serviceName,
+            lastMessageDate: lastDate
+        )
     }
 
-    let replyText: String?
-    if let replyData = row.replyAttributedBody,
-       let decoded = decodeAttributedBody(replyData), !decoded.isEmpty {
-      replyText = decoded
-    } else {
-      replyText = row.replyText
+    return chats
+}
+
+@raycast func searchMessages(searchText: String?, chatIdentifier: String?, before: String?) throws -> [Message] {
+    // 1. Resolve contacts (cached)
+    let contactMap = try resolveContacts()
+
+    // 2. Open database
+    var db: OpaquePointer?
+    guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX, nil) == SQLITE_OK,
+          let db
+    else {
+        throw DatabaseError.openFailed("Could not open \(dbPath)")
+    }
+    defer { sqlite3_close(db) }
+
+    // 3. Fetch raw message rows
+    let rows = try queryMessages(db: db, chatIdentifier: chatIdentifier, before: before)
+
+    // 4. Deduplicate by GUID (already done in queryMessages, but guard empty)
+    guard !rows.isEmpty else { return [] }
+
+    // 5. Build output messages, apply noise filtering
+    var messages: [Message] = []
+    var prevReplyText: String? = nil
+
+    // queryMessages returns newest-first; we process in order and reverse at end
+    for row in rows {
+        // Extract message text
+        guard let text = extractText(attributedBody: row.attributedBody, text: row.text),
+              !text.isEmpty
+        else { continue }
+
+        // Resolve reply-to text
+        var replyingTo = extractText(attributedBody: row.replyAttributedBody, text: row.replyText)
+
+        // Noise: strip consecutive duplicate reply-to
+        if replyingTo == prevReplyText {
+            replyingTo = nil
+        }
+        prevReplyText = replyingTo
+
+        // Resolve sender name
+        let sender: String
+        if row.isFromMe {
+            sender = "You"
+        } else if let phone = row.senderPhone {
+            sender = resolveDisplayName(identifier: phone, contactMap: contactMap)
+        } else {
+            sender = "Unknown"
+        }
+
+        // Group name (nil for 1:1)
+        let group: String?
+        if row.isGroup {
+            group = resolveGroupDisplayName(
+                displayName: row.chatDisplayName,
+                participants: nil,
+                contactMap: contactMap
+            )
+        } else {
+            group = nil
+        }
+
+        messages.append(Message(
+            sender: sender,
+            date: appleNanosToISO(row.date),
+            text: text,
+            group: group,
+            replyingTo: replyingTo
+        ))
     }
 
-    orderedMessages.append(Message(
-      sender: sender,
-      date: appleNanosToISO(row.date),
-      text: bodyText,
-      group: row.isGroup ? (row.chatDisplayName ?? "Group Chat") : nil,
-      replyingTo: replyText
-    ))
-  }
-
-  var messages = Array(orderedMessages.reversed())
-
-  messages = messages.enumerated().map { (i, msg) in
-    guard let replyingTo = msg.replyingTo else { return msg }
-
-    if isAppleTapback(replyingTo) {
-      return Message(sender: msg.sender, date: msg.date, text: msg.text, group: msg.group, replyingTo: nil)
+    // 6. Optional in-memory fuzzy filter by searchText
+    if let search = searchText, !search.isEmpty {
+        let terms = search.split(separator: " ").map { String($0) }
+        messages = messages.filter { msg in
+            fuzzySearch(text: msg.text, terms: terms)
+                || fuzzySearch(text: msg.sender, terms: terms)
+                || (msg.group.map { fuzzySearch(text: $0, terms: terms) } ?? false)
+        }
     }
 
-    if i > 0 && messages[i - 1].text == replyingTo {
-      return Message(sender: msg.sender, date: msg.date, text: msg.text, group: msg.group, replyingTo: nil)
-    }
-
-    return msg
-  }
-
-  if let searchText = searchText, !searchText.isEmpty {
-    let terms = searchText.lowercased().split(separator: " ").map(String.init).filter { !$0.isEmpty }
-    messages = messages.filter { msg in
-      fuzzySearch(text: "\(msg.sender) \(msg.text)", terms: terms)
-    }
-  }
-
-  return messages
+    // 7. Return in chronological order (oldest first)
+    return messages.reversed()
 }

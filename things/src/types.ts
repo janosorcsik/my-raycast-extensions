@@ -1,131 +1,88 @@
-// Write operation params (Things URL scheme)
-export type AddTodoParams = {
-  title?: string;
-  titles?: string;
+// ─── URL Scheme parameter types ───────────────────────────────────────────────
+
+export interface AddTodoParams {
+  title: string;
   notes?: string;
+  when?: string; // "today", "tomorrow", "evening", "anytime", "someday", or a date "YYYY-MM-DD"
+  deadline?: string; // "YYYY-MM-DD"
+  tags?: string; // comma-separated tag names
+  checklistItems?: string; // "\n"-separated checklist item titles
+  listId?: string; // project or area uuid
+  list?: string; // project or area name (alternative to listId)
+  heading?: string; // heading title within a project
+  completed?: boolean;
+  canceled?: boolean;
+  creationDate?: string; // ISO 8601
+  completionDate?: string; // ISO 8601
+}
+
+export interface UpdateTodoParams {
+  id: string; // required — uuid of the todo to update
+  title?: string;
+  notes?: string;
+  prepend?: string; // prepend to existing notes
+  append?: string; // append to existing notes
   when?: string;
   deadline?: string;
-  tags?: string;
-  "checklist-items"?: string;
-  "list-id"?: string;
+  tags?: string; // comma-separated; replaces existing tags
+  addTags?: string; // comma-separated; adds to existing tags
+  checklistItems?: string; // "\n"-separated; replaces existing checklist
+  prependChecklistItems?: string;
+  appendChecklistItems?: string;
+  listId?: string;
   list?: string;
-  "heading-id"?: string;
   heading?: string;
   completed?: boolean;
   canceled?: boolean;
-  reveal?: boolean;
-};
+  creationDate?: string;
+  completionDate?: string;
+}
 
-export type UpdateTodoParams = {
-  title?: string;
-  notes?: string;
-  "prepend-notes"?: string;
-  "append-notes"?: string;
-  when?: string;
-  deadline?: string;
-  tags?: string;
-  "add-tags"?: string;
-  "checklist-items"?: string;
-  "prepend-checklist-items"?: string;
-  "append-checklist-items"?: string;
-  "list-id"?: string;
-  list?: string;
-  "heading-id"?: string;
-  heading?: string;
-  completed?: boolean;
-  canceled?: boolean;
-  reveal?: boolean;
-};
-
-export type AddProjectParams = {
-  title?: string;
+export interface AddProjectParams {
+  title: string;
   notes?: string;
   when?: string;
   deadline?: string;
   tags?: string;
-  "area-id"?: string;
+  areaId?: string;
   area?: string;
-  "to-dos"?: string;
+  todos?: string; // "\n"-separated todo titles to create inside the project
   completed?: boolean;
   canceled?: boolean;
-  reveal?: boolean;
-};
+  creationDate?: string;
+  completionDate?: string;
+}
 
-export type UpdateProjectParams = {
+export interface UpdateProjectParams {
+  id: string; // required — uuid of the project to update
   title?: string;
   notes?: string;
-  "prepend-notes"?: string;
-  "append-notes"?: string;
+  prepend?: string;
+  append?: string;
   when?: string;
   deadline?: string;
   tags?: string;
-  "add-tags"?: string;
-  "area-id"?: string;
+  addTags?: string;
+  areaId?: string;
   area?: string;
   completed?: boolean;
   canceled?: boolean;
-  reveal?: boolean;
-};
+  creationDate?: string;
+  completionDate?: string;
+}
 
-// Things JSON URL scheme types (things:///json?data=...)
+// ─── JXA property key union ───────────────────────────────────────────────────
 
-export type JsonChecklistItem = {
-  type: "checklist-item";
-  attributes: {
-    title: string;
-    completed?: boolean;
-    canceled?: boolean;
-  };
-};
-
-export type JsonTodoAttributes = {
-  title?: string;
-  notes?: string;
-  when?: string;
-  deadline?: string;
-  tags?: string[];
-  "checklist-items"?: JsonChecklistItem[];
-  "list-id"?: string;
-  list?: string;
-  "heading-id"?: string;
-  heading?: string;
-  completed?: boolean;
-  canceled?: boolean;
-};
-
-export type JsonTodo = {
-  type: "to-do";
-  operation?: "create" | "update";
-  id?: string;
-  attributes: JsonTodoAttributes;
-};
-
-export type JsonHeading = {
-  type: "heading";
-  attributes: {
-    title: string;
-    archived?: boolean;
-  };
-};
-
-export type JsonProjectAttributes = {
-  title?: string;
-  notes?: string;
-  when?: string;
-  deadline?: string;
-  tags?: string[];
-  "area-id"?: string;
-  area?: string;
-  items?: (JsonTodo | JsonHeading)[];
-  completed?: boolean;
-  canceled?: boolean;
-};
-
-export type JsonProject = {
-  type: "project";
-  operation?: "create" | "update";
-  id?: string;
-  attributes: JsonProjectAttributes;
-};
-
-export type JsonItem = JsonTodo | JsonProject;
+/**
+ * Allowed property keys for the set-todo-property tool.
+ * Constrained to prevent the AI from passing arbitrary property names.
+ */
+export type TodoPropertyKey =
+  | "name"
+  | "notes"
+  | "status"
+  | "tagNames"
+  | "dueDate"
+  | "activationDate"
+  | "completionDate"
+  | "cancellationDate";

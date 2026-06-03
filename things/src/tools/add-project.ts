@@ -1,22 +1,33 @@
 import { addProject } from "../write";
 
 type Input = {
-  /** The title of the project */
+  /** Title of the project */
   title: string;
-  /** Notes (Markdown supported) */
+  /** Notes for the project */
   notes?: string;
-  /** When to schedule: today, tomorrow, evening, anytime, someday, or a YYYY-MM-DD date */
+  /** When to schedule: "today", "tomorrow", "evening", "anytime", "someday", or a date "YYYY-MM-DD" */
   when?: string;
   /** Deadline in YYYY-MM-DD format */
   deadline?: string;
   /** Comma-separated tag names */
   tags?: string;
-  /** Area ID to place the project in */
-  "area-id"?: string;
+  /** Area UUID to add the project into */
+  areaId?: string;
+  /** Area name (alternative to areaId) */
+  area?: string;
   /** Newline-separated to-do titles to create inside the project */
-  "to-dos"?: string;
+  todos?: string;
+  /** Mark as completed */
+  completed?: boolean;
+  /** Mark as canceled */
+  canceled?: boolean;
+  /** Creation date in ISO 8601 format */
+  creationDate?: string;
+  /** Completion date in ISO 8601 format */
+  completionDate?: string;
 };
 
-export default async function (input: Input) {
-  return await addProject(input);
+export default async function tool(input: Input) {
+  await addProject(input);
+  return { success: true };
 }

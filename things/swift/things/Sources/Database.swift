@@ -1,543 +1,232 @@
 import Foundation
 import SQLite3
 
+// ─── Error types ──────────────────────────────────────────────────────────────
+
 enum DatabaseError: Error {
-  case openFailed(String)
-  case queryFailed(String)
-  case notFound(String)
+    case openFailed(String)
+    case queryFailed(String)
 }
 
-private func findFileRecursive(dir: String, fileName: String, pathMustInclude: String) -> String? {
-  let fm = FileManager.default
-  guard let entries = try? fm.contentsOfDirectory(atPath: dir) else { return nil }
-  for entry in entries {
-    let full = (dir as NSString).appendingPathComponent(entry)
-    var isDir: ObjCBool = false
-    fm.fileExists(atPath: full, isDirectory: &isDir)
-    if isDir.boolValue {
-      if let found = findFileRecursive(dir: full, fileName: fileName, pathMustInclude: pathMustInclude) {
-        return found
-      }
-    } else if entry == fileName && full.contains(pathMustInclude) {
-      return full
-    }
-  }
-  return nil
-}
+// ─── Date encoding constants ──────────────────────────────────────────────────
 
-func getDbPath() throws -> String {
-  let home = FileManager.default.homeDirectoryForCurrentUser.path
-  let fm = FileManager.default
+let YEAR_SHIFT: Int64 = 16
+let MONTH_SHIFT: Int64 = 12
+let DAY_SHIFT: Int64 = 7
 
-  let candidates = [
-    "\(home)/Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac/Things Database.thingsdatabase/main.sqlite",
-    "\(home)/Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac/ThingsData-UW4UY/Things Database.thingsdatabase/main.sqlite",
-    "\(home)/Library/Containers/com.culturedcode.ThingsMac/Data/Library/Application Support/Cultured Code/Things/Things.sqlite3",
-  ]
+let MONTH_MASK: Int64 = 0xf
+let DAY_MASK: Int64 = 0x1f
 
-  for path in candidates {
-    if fm.fileExists(atPath: path) { return path }
-  }
-
-  let searchBase = "\(home)/Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac"
-  if let found = findFileRecursive(dir: searchBase, fileName: "main.sqlite", pathMustInclude: "Things Database.thingsdatabase") {
-    return found
-  }
-
-  throw DatabaseError.notFound("Things 3 database not found. Make sure Things is installed and has been launched at least once.")
-}
-
-private let YEAR_SHIFT: Int64 = 16
-private let MONTH_SHIFT: Int64 = 12
-private let DAY_SHIFT: Int64 = 7
-private let MONTH_MASK: Int64 = 0xf
-private let DAY_MASK: Int64 = 0x1f
-
+/// Sentinel: task has a recurring deadline — must be computed from recurrence rule
 let RECURRING_DEADLINE_PLACEHOLDER: Int64 = 262213760
+/// Sentinel: placeholder in rt1_nextInstanceStartDate — suppress via NULLIF() in SQL
 let NEXT_INSTANCE_PLACEHOLDER: Int64 = 69760
 
-func convertThingsDate(_ value: Int64?) -> String? {
-  guard let value = value,
-        value != 0,
-        value != RECURRING_DEADLINE_PLACEHOLDER,
-        value != NEXT_INSTANCE_PLACEHOLDER else { return nil }
+// ─── Row wrapper ──────────────────────────────────────────────────────────────
 
-  let year = value >> YEAR_SHIFT
-  let month = (value >> MONTH_SHIFT) & MONTH_MASK
-  let day = (value >> DAY_SHIFT) & DAY_MASK
+/// Name-based wrapper over an SQLite prepared statement row.
+/// Eliminates positional index coupling between SQL projections and row mappers.
+struct Row {
+    private let stmt: OpaquePointer
+    private let columns: [String: Int32]
 
-  guard year >= 2000, year <= 2100, month >= 1, month <= 12, day >= 1, day <= 31 else { return nil }
-
-  return String(format: "%04d-%02d-%02d", year, month, day)
-}
-
-func encodeThingsDate(year: Int64, month: Int64, day: Int64) -> Int64 {
-  return (year << YEAR_SHIFT) | (month << MONTH_SHIFT) | (day << DAY_SHIFT)
-}
-
-func addDaysToThingsDate(_ thingsDate: Int64, days: Int64) -> Int64 {
-  let year = thingsDate >> YEAR_SHIFT
-  let month = (thingsDate >> MONTH_SHIFT) & MONTH_MASK
-  let day = (thingsDate >> DAY_SHIFT) & DAY_MASK
-
-  var comps = DateComponents()
-  comps.year = Int(year)
-  comps.month = Int(month)
-  comps.day = Int(day) + Int(days)
-  comps.timeZone = TimeZone(identifier: "UTC")
-
-  let cal = Calendar(identifier: .gregorian)
-  guard let date = cal.date(from: comps) else { return thingsDate }
-
-  let outComps = cal.dateComponents([.year, .month, .day], from: date)
-  guard let y = outComps.year, let m = outComps.month, let d = outComps.day else { return thingsDate }
-  return encodeThingsDate(year: Int64(y), month: Int64(m), day: Int64(d))
-}
-
-func parseDeadlineOffset(from plistXml: String?) -> Int64? {
-  guard let xml = plistXml else { return nil }
-  let pattern = #"<key>ts</key>\s*<integer>(-?\d+)</integer>"#
-  guard let regex = try? NSRegularExpression(pattern: pattern),
-        let match = regex.firstMatch(in: xml, range: NSRange(xml.startIndex..., in: xml)),
-        let range = Range(match.range(at: 1), in: xml) else { return nil }
-  let ts = Int64(xml[range]) ?? 0
-  return ts == 0 ? nil : abs(ts)
-}
-
-func resolveEffectiveDates(
-  startDate: Int64?,
-  deadline: Int64?,
-  nextInstanceStartDate: Int64?,
-  recurrenceRule: String?
-) -> (effectiveDeadline: Int64?, effectiveStartDate: Int64?, dueDateIsRecurring: Bool) {
-  let effectiveStartDate = startDate ?? nextInstanceStartDate
-
-  if deadline == RECURRING_DEADLINE_PLACEHOLDER {
-    let offsetDays = parseDeadlineOffset(from: recurrenceRule)
-    if let offset = offsetDays, let nisd = nextInstanceStartDate {
-      return (addDaysToThingsDate(nisd, days: offset), effectiveStartDate, true)
-    } else {
-      return (nil, effectiveStartDate, true)
+    init(_ stmt: OpaquePointer) {
+        var cols: [String: Int32] = [:]
+        let count = sqlite3_column_count(stmt)
+        for i in 0..<count {
+            if let name = sqlite3_column_name(stmt, i) {
+                cols[String(cString: name)] = i
+            }
+        }
+        self.stmt = stmt
+        self.columns = cols
     }
-  } else {
-    return (deadline, effectiveStartDate, false)
-  }
+
+    func string(_ name: String) -> String? {
+        guard let idx = columns[name] else { return nil }
+        guard sqlite3_column_type(stmt, idx) != SQLITE_NULL else { return nil }
+        guard let cStr = sqlite3_column_text(stmt, idx) else { return nil }
+        return String(cString: cStr)
+    }
+
+    func int64(_ name: String) -> Int64? {
+        guard let idx = columns[name] else { return nil }
+        guard sqlite3_column_type(stmt, idx) != SQLITE_NULL else { return nil }
+        return sqlite3_column_int64(stmt, idx)
+    }
+
+    func bool(_ name: String) -> Bool {
+        guard let idx = columns[name] else { return false }
+        return sqlite3_column_int64(stmt, idx) != 0
+    }
 }
 
-func statusString(_ status: Int64) -> String {
-  switch status {
-  case 2: return "canceled"
-  case 3: return "completed"
-  default: return "open"
-  }
+// ─── Database helpers ─────────────────────────────────────────────────────────
+
+/// Resolves the Things 3 SQLite database path.
+/// Tries known candidate paths in priority order, then falls back to recursive search.
+func getDbPath() throws -> String {
+    let home = FileManager.default.homeDirectoryForCurrentUser.path
+
+    let candidates = [
+        "\(home)/Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac/Things Database.thingsdatabase/main.sqlite",
+        "\(home)/Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac/ThingsData-UW4UY/Things Database.thingsdatabase/main.sqlite",
+        "\(home)/Library/Containers/com.culturedcode.ThingsMac/Data/Library/Application Support/Cultured Code/Things/Things.sqlite3",
+    ]
+
+    for path in candidates {
+        if FileManager.default.fileExists(atPath: path) {
+            return path
+        }
+    }
+
+    // Fallback: recursive search under the group container
+    let groupContainer = "\(home)/Library/Group Containers/JLMPQHK86H.com.culturedcode.ThingsMac"
+    if let enumerator = FileManager.default.enumerator(atPath: groupContainer) {
+        for case let file as String in enumerator {
+            if file.hasSuffix("main.sqlite") && file.contains("Things Database.thingsdatabase") {
+                return "\(groupContainer)/\(file)"
+            }
+        }
+    }
+
+    throw DatabaseError.openFailed("Things database not found. Make sure Things 3 has been launched at least once.")
 }
 
-func q(_ value: String) -> String {
-  return value.replacingOccurrences(of: "'", with: "''")
-}
-
-func queryProjects(db: OpaquePointer) throws -> [ProjectSummary] {
-  let sql = """
-    SELECT uuid, title, status
-    FROM TMTask
-    WHERE type = 1 AND trashed = 0 AND status = 0
-    ORDER BY "index" ASC;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare projects query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var results: [ProjectSummary] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    let id = String(cString: sqlite3_column_text(stmt, 0))
-    let name = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-    let status = sqlite3_column_int64(stmt, 2)
-    results.append(ProjectSummary(id: id, name: name, status: statusString(status)))
-  }
-  return results
-}
-
-func queryProjectDetails(db: OpaquePointer, projectId: String) throws -> ProjectDetails? {
-  let sql = """
-    SELECT
-      p.uuid, p.title, p.status, p.notes,
-      p.startDate, p.deadline,
-      GROUP_CONCAT(DISTINCT tag.title) as tags,
-      a.uuid as areaId, a.title as areaName,
-      (SELECT COUNT(*) FROM TMTask pt WHERE pt.project = p.uuid AND pt.type = 0 AND pt.trashed = 0 AND pt.status = 0) as todoCount
-    FROM TMTask p
-    LEFT JOIN TMArea a ON p.area = a.uuid
-    LEFT JOIN TMTaskTag tt ON tt.tasks = p.uuid
-    LEFT JOIN TMTag tag ON tt.tags = tag.uuid
-    WHERE p.uuid = '\(q(projectId))' AND p.type = 1 AND p.trashed = 0
-    GROUP BY p.uuid;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare project-details query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-
-  let id = String(cString: sqlite3_column_text(stmt, 0))
-  let name = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-  let status = sqlite3_column_int64(stmt, 2)
-  let notes = sqlite3_column_type(stmt, 3) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 3)) : ""
-  let startDate: Int64? = sqlite3_column_type(stmt, 4) != SQLITE_NULL ? sqlite3_column_int64(stmt, 4) : nil
-  let deadline: Int64? = sqlite3_column_type(stmt, 5) != SQLITE_NULL ? sqlite3_column_int64(stmt, 5) : nil
-  let tags = sqlite3_column_type(stmt, 6) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 6)) : ""
-  let areaId: String? = sqlite3_column_type(stmt, 7) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 7)) : nil
-  let areaName: String? = sqlite3_column_type(stmt, 8) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 8)) : nil
-  let todoCount = sqlite3_column_int64(stmt, 9)
-
-  return ProjectDetails(
-    id: id,
-    name: name,
-    status: statusString(status),
-    notes: notes,
-    tags: tags,
-    dueDate: convertThingsDate(deadline),
-    activationDate: convertThingsDate(startDate),
-    areaId: areaId,
-    areaName: areaName,
-    todoCount: Int(todoCount)
-  )
-}
-
-func queryAreas(db: OpaquePointer) throws -> [AreaSummary] {
-  let sql = """
-    SELECT uuid, title
-    FROM TMArea
-    ORDER BY "index" ASC;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare areas query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var results: [AreaSummary] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    let id = String(cString: sqlite3_column_text(stmt, 0))
-    let name = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-    results.append(AreaSummary(id: id, name: name))
-  }
-  return results
-}
-
-func queryAreaDetails(db: OpaquePointer, areaId: String) throws -> AreaDetails? {
-  let sql = """
-    SELECT
-      a.uuid, a.title,
-      (SELECT GROUP_CONCAT(DISTINCT t.title) FROM TMAreaTag at2 JOIN TMTag t ON at2.tags = t.uuid WHERE at2.areas = a.uuid) as tags,
-      (SELECT COUNT(*) FROM TMTask p WHERE p.area = a.uuid AND p.type = 1 AND p.trashed = 0 AND p.status = 0) as projectCount,
-      (SELECT COUNT(*) FROM TMTask t WHERE t.area = a.uuid AND t.type = 0 AND t.trashed = 0 AND t.status = 0 AND t.project IS NULL) as todoCount
-    FROM TMArea a
-    WHERE a.uuid = '\(q(areaId))';
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare area-details query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-
-  let id = String(cString: sqlite3_column_text(stmt, 0))
-  let name = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-  let tags = sqlite3_column_type(stmt, 2) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 2)) : ""
-  let projectCount = sqlite3_column_int64(stmt, 3)
-  let todoCount = sqlite3_column_int64(stmt, 4)
-
-  return AreaDetails(id: id, name: name, tags: tags, projectCount: Int(projectCount), todoCount: Int(todoCount))
-}
-
-func queryTags(db: OpaquePointer) throws -> [String] {
-  let sql = "SELECT title FROM TMTag ORDER BY title ASC;"
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare tags query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var results: [String] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    let title = String(cString: sqlite3_column_text(stmt, 0))
-    results.append(title)
-  }
-  return results
-}
-
-private let SELECT_SUMMARY = """
-  t.uuid as id,
-  t.title,
-  t.startDate,
-  t.deadline,
-  NULLIF(t.rt1_nextInstanceStartDate, \(NEXT_INSTANCE_PLACEHOLDER)) as nextInstanceStartDate,
-  t.rt1_recurrenceRule as recurrenceRule,
-  p.title as projectName,
-  COALESCE(a.title, pa.title) as areaName
-  """
-
-private let JOIN_SUMMARY = """
-  LEFT JOIN TMTask p ON t.project = p.uuid
-  LEFT JOIN TMArea pa ON p.area = pa.uuid
-  LEFT JOIN TMArea a ON t.area = a.uuid
-  """
-
-func rowToTodoSummary(stmt: OpaquePointer) -> TodoSummary {
-  let id = String(cString: sqlite3_column_text(stmt, 0))
-  let title = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-  let startDate: Int64? = sqlite3_column_type(stmt, 2) != SQLITE_NULL ? sqlite3_column_int64(stmt, 2) : nil
-  let deadline: Int64? = sqlite3_column_type(stmt, 3) != SQLITE_NULL ? sqlite3_column_int64(stmt, 3) : nil
-  let nextInstanceStartDate: Int64? = sqlite3_column_type(stmt, 4) != SQLITE_NULL ? sqlite3_column_int64(stmt, 4) : nil
-  let recurrenceRule: String? = sqlite3_column_type(stmt, 5) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 5)) : nil
-  let projectName: String? = sqlite3_column_type(stmt, 6) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 6)) : nil
-  let areaName: String? = sqlite3_column_type(stmt, 7) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 7)) : nil
-
-  let (effectiveDeadline, effectiveStartDate, dueDateIsRecurring) = resolveEffectiveDates(
-    startDate: startDate,
-    deadline: deadline,
-    nextInstanceStartDate: nextInstanceStartDate,
-    recurrenceRule: recurrenceRule
-  )
-
-  return TodoSummary(
-    id: id,
-    name: title,
-    dueDate: convertThingsDate(effectiveDeadline),
-    dueDateIsRecurring: dueDateIsRecurring ? true : nil,
-    activationDate: convertThingsDate(effectiveStartDate),
-    projectName: projectName,
-    areaName: areaName
-  )
-}
-
-func queryTodosSummary(db: OpaquePointer, where whereClause: String) throws -> [TodoSummary] {
-  let sql = """
-    SELECT \(SELECT_SUMMARY)
-    FROM TMTask t \(JOIN_SUMMARY)
-    WHERE \(whereClause)
-    ORDER BY t."index" ASC;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare todos-summary query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var results: [TodoSummary] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    results.append(rowToTodoSummary(stmt: stmt))
-  }
-  return results
-}
-
-private let SELECT_DETAIL = """
-  t.uuid as id,
-  t.title,
-  t.status,
-  t.startDate,
-  t.deadline,
-  NULLIF(t.rt1_nextInstanceStartDate, \(NEXT_INSTANCE_PLACEHOLDER)) as nextInstanceStartDate,
-  (t.rt1_recurrenceRule IS NOT NULL) as isRecurring,
-  t.rt1_recurrenceRule as recurrenceRule,
-  GROUP_CONCAT(DISTINCT tag.title) as tags,
-  p.uuid as projectId,
-  p.title as projectName,
-  COALESCE(a.uuid, pa.uuid) as areaId,
-  COALESCE(a.title, pa.title) as areaName,
-  t.notes
-  """
-
-private let JOIN_DETAIL = """
-  LEFT JOIN TMTask p ON t.project = p.uuid
-  LEFT JOIN TMArea pa ON p.area = pa.uuid
-  LEFT JOIN TMArea a ON t.area = a.uuid
-  LEFT JOIN TMTaskTag tt ON tt.tasks = t.uuid
-  LEFT JOIN TMTag tag ON tt.tags = tag.uuid
-  """
-
-func rowToTodoDetailPartial(stmt: OpaquePointer) -> (
-  id: String, name: String, status: Int64,
-  startDate: Int64?, deadline: Int64?, nextInstanceStartDate: Int64?,
-  isRecurring: Bool, recurrenceRule: String?,
-  tags: String?, projectId: String?, projectName: String?,
-  areaId: String?, areaName: String?, notes: String?
-) {
-  let id = String(cString: sqlite3_column_text(stmt, 0))
-  let title = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-  let status = sqlite3_column_int64(stmt, 2)
-  let startDate: Int64? = sqlite3_column_type(stmt, 3) != SQLITE_NULL ? sqlite3_column_int64(stmt, 3) : nil
-  let deadline: Int64? = sqlite3_column_type(stmt, 4) != SQLITE_NULL ? sqlite3_column_int64(stmt, 4) : nil
-  let nextInstanceStartDate: Int64? = sqlite3_column_type(stmt, 5) != SQLITE_NULL ? sqlite3_column_int64(stmt, 5) : nil
-  let isRecurring = sqlite3_column_int64(stmt, 6) != 0
-  let recurrenceRule: String? = sqlite3_column_type(stmt, 7) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 7)) : nil
-  let tags: String? = sqlite3_column_type(stmt, 8) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 8)) : nil
-  let projectId: String? = sqlite3_column_type(stmt, 9) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 9)) : nil
-  let projectName: String? = sqlite3_column_type(stmt, 10) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 10)) : nil
-  let areaId: String? = sqlite3_column_type(stmt, 11) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 11)) : nil
-  let areaName: String? = sqlite3_column_type(stmt, 12) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 12)) : nil
-  let notes: String? = sqlite3_column_type(stmt, 13) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 13)) : nil
-
-  return (id, title, status, startDate, deadline, nextInstanceStartDate,
-          isRecurring, recurrenceRule, tags, projectId, projectName, areaId, areaName, notes)
-}
-
-func buildTodoDetails(row: (
-  id: String, name: String, status: Int64,
-  startDate: Int64?, deadline: Int64?, nextInstanceStartDate: Int64?,
-  isRecurring: Bool, recurrenceRule: String?,
-  tags: String?, projectId: String?, projectName: String?,
-  areaId: String?, areaName: String?, notes: String?
-), checklistItems: [ChecklistItem]) -> TodoDetails {
-  let (effectiveDeadline, effectiveStartDate, dueDateIsRecurring) = resolveEffectiveDates(
-    startDate: row.startDate,
-    deadline: row.deadline,
-    nextInstanceStartDate: row.nextInstanceStartDate,
-    recurrenceRule: row.recurrenceRule
-  )
-
-  return TodoDetails(
-    id: row.id,
-    name: row.name,
-    status: statusString(row.status),
-    tags: row.tags ?? "",
-    dueDate: convertThingsDate(effectiveDeadline),
-    dueDateIsRecurring: dueDateIsRecurring ? true : nil,
-    activationDate: convertThingsDate(effectiveStartDate),
-    isRecurring: row.isRecurring,
-    projectId: row.projectId,
-    projectName: row.projectName,
-    areaId: row.areaId,
-    areaName: row.areaName,
-    notes: row.notes ?? "",
-    checklistItems: checklistItems
-  )
-}
-
-func queryChecklistItems(db: OpaquePointer, todoId: String) throws -> [ChecklistItem] {
-  let sql = """
-    SELECT uuid, title, status
-    FROM TMChecklistItem
-    WHERE task = '\(q(todoId))'
-    ORDER BY "index" ASC;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare checklist query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var items: [ChecklistItem] = []
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    let id = String(cString: sqlite3_column_text(stmt, 0))
-    let title = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-    let status = sqlite3_column_int64(stmt, 2)
-    items.append(ChecklistItem(id: id, title: title, completed: status == 3))
-  }
-  return items
-}
-
-func queryChecklistItemsBatch(db: OpaquePointer, todoIds: [String]) throws -> [String: [ChecklistItem]] {
-  let inClause = todoIds.map { "'\(q($0))'" }.joined(separator: ",")
-  let sql = """
-    SELECT uuid, title, status, task
-    FROM TMChecklistItem
-    WHERE task IN (\(inClause))
-    ORDER BY "index" ASC;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare batch checklist query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var result: [String: [ChecklistItem]] = [:]
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    let id = String(cString: sqlite3_column_text(stmt, 0))
-    let title = sqlite3_column_type(stmt, 1) != SQLITE_NULL ? String(cString: sqlite3_column_text(stmt, 1)) : ""
-    let status = sqlite3_column_int64(stmt, 2)
-    let task = String(cString: sqlite3_column_text(stmt, 3))
-    var arr = result[task] ?? []
-    arr.append(ChecklistItem(id: id, title: title, completed: status == 3))
-    result[task] = arr
-  }
-  return result
-}
-
-func queryTodoDetails(db: OpaquePointer, todoId: String) throws -> TodoDetails? {
-  let sql = """
-    SELECT \(SELECT_DETAIL)
-    FROM TMTask t \(JOIN_DETAIL)
-    WHERE t.uuid = '\(q(todoId))' AND t.type = 0 AND t.trashed = 0
-    GROUP BY t.uuid;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare todo-details query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
-  let row = rowToTodoDetailPartial(stmt: stmt)
-  let checklistItems = try queryChecklistItems(db: db, todoId: todoId)
-  return buildTodoDetails(row: row, checklistItems: checklistItems)
-}
-
-func queryTodosDetails(db: OpaquePointer, todoIds: [String]) throws -> [TodoDetails] {
-  guard !todoIds.isEmpty else { return [] }
-  let inClause = todoIds.map { "'\(q($0))'" }.joined(separator: ",")
-
-  let sql = """
-    SELECT \(SELECT_DETAIL)
-    FROM TMTask t \(JOIN_DETAIL)
-    WHERE t.uuid IN (\(inClause)) AND t.type = 0 AND t.trashed = 0
-    GROUP BY t.uuid;
-    """
-
-  var stmt: OpaquePointer?
-  guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt = stmt else {
-    throw DatabaseError.queryFailed("Failed to prepare todos-details query")
-  }
-  defer { sqlite3_finalize(stmt) }
-
-  var rows: [(
-    id: String, name: String, status: Int64,
-    startDate: Int64?, deadline: Int64?, nextInstanceStartDate: Int64?,
-    isRecurring: Bool, recurrenceRule: String?,
-    tags: String?, projectId: String?, projectName: String?,
-    areaId: String?, areaName: String?, notes: String?
-  )] = []
-
-  while sqlite3_step(stmt) == SQLITE_ROW {
-    rows.append(rowToTodoDetailPartial(stmt: stmt))
-  }
-
-  let checklistMap = try queryChecklistItemsBatch(db: db, todoIds: todoIds)
-
-  return rows.map { row in
-    buildTodoDetails(row: row, checklistItems: checklistMap[row.id] ?? [])
-  }
-}
-
+/// The single entry point for opening the Things database read-only.
+/// Always opens with SQLITE_OPEN_READONLY — Things holds a write lock.
 func withDatabase<T>(_ block: (OpaquePointer) throws -> T) throws -> T {
-  let path = try getDbPath()
-  var db: OpaquePointer?
-  guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db = db else {
-    throw DatabaseError.openFailed("Cannot open Things database at \(path)")
-  }
-  defer { sqlite3_close(db) }
-  return try block(db)
+    let path = try getDbPath()
+    var db: OpaquePointer?
+    let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_NOMUTEX
+
+    guard sqlite3_open_v2(path, &db, flags, nil) == SQLITE_OK, let openDb = db else {
+        let msg = db.map { String(cString: sqlite3_errmsg($0)) } ?? "unknown error"
+        sqlite3_close(db)
+        throw DatabaseError.openFailed("Failed to open Things database: \(msg)")
+    }
+
+    defer { sqlite3_close(openDb) }
+    return try block(openDb)
+}
+
+/// Prepares an SQL statement, throwing on failure.
+func prepare(_ db: OpaquePointer, _ sql: String, label: String) throws -> OpaquePointer {
+    var stmt: OpaquePointer?
+    guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let s = stmt else {
+        let msg = String(cString: sqlite3_errmsg(db))
+        throw DatabaseError.queryFailed("Failed to prepare '\(label)': \(msg)")
+    }
+    return s
+}
+
+/// SQL single-quote escaper — prevents SQL injection for interpolated string values.
+func q(_ value: String) -> String {
+    value.replacingOccurrences(of: "'", with: "''")
+}
+
+// ─── Date encoding / decoding ─────────────────────────────────────────────────
+
+/// Decodes a Things packed Int64 date to a "YYYY-MM-DD" string.
+/// Returns nil for 0, sentinel placeholders, or out-of-range values.
+func convertThingsDate(_ value: Int64) -> String? {
+    guard value != 0,
+          value != RECURRING_DEADLINE_PLACEHOLDER,
+          value != NEXT_INSTANCE_PLACEHOLDER
+    else { return nil }
+
+    let year = value >> YEAR_SHIFT
+    let month = (value >> MONTH_SHIFT) & MONTH_MASK
+    let day = (value >> DAY_SHIFT) & DAY_MASK
+
+    guard year > 0, month >= 1, month <= 12, day >= 1, day <= 31 else { return nil }
+
+    return String(format: "%04d-%02d-%02d", year, month, day)
+}
+
+/// Encodes year/month/day into a Things packed Int64 date.
+func encodeThingsDate(year: Int, month: Int, day: Int) -> Int64 {
+    (Int64(year) << YEAR_SHIFT) | (Int64(month) << MONTH_SHIFT) | (Int64(day) << DAY_SHIFT)
+}
+
+/// Adds `days` to a Things packed date using calendar-correct arithmetic.
+/// Never add days directly to the encoded integer — use this function instead.
+func addDaysToThingsDate(_ date: Int64, days: Int) -> Int64? {
+    let year = Int(date >> YEAR_SHIFT)
+    let month = Int((date >> MONTH_SHIFT) & MONTH_MASK)
+    let day = Int((date >> DAY_SHIFT) & DAY_MASK)
+
+    var components = DateComponents()
+    components.year = year
+    components.month = month
+    components.day = day
+
+    guard let baseDate = Calendar.current.date(from: components),
+          let newDate = Calendar.current.date(byAdding: .day, value: days, to: baseDate)
+    else { return nil }
+
+    let newComponents = Calendar.current.dateComponents([.year, .month, .day], from: newDate)
+    guard let y = newComponents.year, let m = newComponents.month, let d = newComponents.day else { return nil }
+
+    return encodeThingsDate(year: y, month: m, day: d)
+}
+
+/// Extracts the `<key>ts</key><integer>N</integer>` value from a recurrence rule plist XML.
+/// Returns abs(N).
+func parseDeadlineOffset(from plistXml: String) -> Int? {
+    let pattern = #"<key>ts</key>\s*<integer>(-?\d+)</integer>"#
+    guard let regex = try? NSRegularExpression(pattern: pattern),
+          let match = regex.firstMatch(in: plistXml, range: NSRange(plistXml.startIndex..., in: plistXml)),
+          let range = Range(match.range(at: 1), in: plistXml),
+          let value = Int(plistXml[range])
+    else { return nil }
+
+    return abs(value)
+}
+
+/// Resolves the effective (display) deadline and start date for a todo,
+/// handling recurring deadline placeholders.
+func resolveEffectiveDates(
+    startDate: Int64?,
+    deadline: Int64?,
+    nextInstanceStartDate: Int64?,
+    recurrenceRule: String?
+) -> (effectiveDeadline: String?, effectiveStartDate: String?, dueDateIsRecurring: Bool) {
+    // Effective start date: prefer startDate, fall back to nextInstanceStartDate
+    let effectiveStartDate: String?
+    if let sd = startDate, sd != 0 {
+        effectiveStartDate = convertThingsDate(sd)
+    } else if let nisd = nextInstanceStartDate, nisd != 0, nisd != NEXT_INSTANCE_PLACEHOLDER {
+        effectiveStartDate = convertThingsDate(nisd)
+    } else {
+        effectiveStartDate = nil
+    }
+
+    // Effective deadline
+    if let dl = deadline, dl == RECURRING_DEADLINE_PLACEHOLDER {
+        // Compute from recurrence rule + nextInstanceStartDate
+        guard let rule = recurrenceRule,
+              let offset = parseDeadlineOffset(from: rule),
+              let nisd = nextInstanceStartDate,
+              nisd != 0,
+              nisd != NEXT_INSTANCE_PLACEHOLDER,
+              let computedDate = addDaysToThingsDate(nisd, days: offset)
+        else {
+            return (nil, effectiveStartDate, true)
+        }
+        return (convertThingsDate(computedDate), effectiveStartDate, true)
+    } else if let dl = deadline, dl != 0 {
+        return (convertThingsDate(dl), effectiveStartDate, false)
+    } else {
+        return (nil, effectiveStartDate, false)
+    }
+}
+
+/// Converts a Things status integer to a string.
+func statusString(_ status: Int64) -> String {
+    switch status {
+    case 2: return "canceled"
+    case 3: return "completed"
+    default: return "open"
+    }
 }

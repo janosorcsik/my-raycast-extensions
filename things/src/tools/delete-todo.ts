@@ -1,21 +1,25 @@
 import { Tool } from "@raycast/api";
-import { deleteTodo } from "../write";
 import { getTodoDetails } from "swift:../../swift/things";
+import { deleteTodo } from "../write";
 
-type Input = {
-  /** The to-do id to delete */
+export type Input = {
+  /** UUID of the todo to delete */
   todoId: string;
 };
 
-export default async function ({ todoId }: Input) {
-  return await deleteTodo(todoId);
-}
-
-export const confirmation: Tool.Confirmation<Input> = async ({ todoId }: Input) => {
+/**
+ * Confirmation dialog shown before deleting a todo.
+ * Fetches the todo name from the database to show in the confirmation.
+ */
+export const confirmation: Tool.Confirmation<Input> = async ({ todoId }) => {
   const todo = await getTodoDetails(todoId);
-
   return {
-    message: `Are you sure you want to delete the to-do?`,
-    info: [{ name: "To-Do", value: todo?.name ?? undefined }],
+    message: "Are you sure you want to delete the to-do?",
+    info: [{ name: "To-Do", value: todo?.name }],
   };
 };
+
+export default async function tool(input: Input) {
+  await deleteTodo(input.todoId);
+  return { success: true };
+}
